@@ -83,11 +83,41 @@ register_sandbox() {
     # grep's exit status would abort the caller under set -e on a
     # non-match; capture-then-parse keeps that a normal empty result.
     grep "SPIFFE ID" <<<"$out" | head -1 || true
-    # Let the entry reach the agent's cache before the first sandbox
-    # request: the supervisor caches a failed token grant, so a request
-    # racing entry registration fails every later retry too. (Gating on
-    # fetch_svid is not an option — see its comment.)
-    sleep 3
+    # Block until the entry is in the agent's cache before the first
+    # sandbox request: the supervisor caches a failed token grant, so a
+    # request racing propagation (10-15 s on a cold or busy host) fails
+    # every later retry too. A fixed sleep cannot cover that; gating on
+    # fetch_svid is not an option either (see its comment). The entry ID
+    # is unique per creation, so it also covers a reused sandbox ID whose
+    # entry already exists and a deleted-then-recreated one.
+    local entry_id
+    entry_id="$(podman exec zt2-spire-server /opt/spire/bin/spire-server entry show \
+        -socketPath /run/spire/server/private/api.sock \
+        -spiffeID "spiffe://openshell.local/openshell/sandbox/$id" 2>/dev/null |
+        awk '/^Entry ID/ {print $NF; exit}')"
+    if [[ -z "$entry_id" ]]; then
+        printf "no SPIRE entry for sandbox %s after registration\n" "$id" >&2
+        return 1
+    fi
+    wait_for_agent_entry "$entry_id"
+}
+
+# wait_for_agent_entry ENTRY_ID — wait until the SPIRE agent has synced
+# the registration entry. The agent logs "Creating X509-SVID
+# entry_id=<id>" when a new entry reaches its cache (it mints the SVID
+# eagerly, before any workload asks), so the log is a readiness signal
+# that needs no probe container carrying the sandbox's labels.
+wait_for_agent_entry() {
+    local entry_id="$1" timeout="${SPIFFE_PROPAGATION_TIMEOUT:-60}" waited=0
+    while (( waited < timeout )); do
+        if [[ "$(podman logs zt2-spire-agent 2>&1)" == *"entry_id=$entry_id "* ]]; then
+            return 0
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    printf "SPIRE agent did not sync entry %s within %ss\n" "$entry_id" "$timeout" >&2
+    return 1
 }
 
 # stop_relay NAME — stop the host relay for agent sandbox NAME.
