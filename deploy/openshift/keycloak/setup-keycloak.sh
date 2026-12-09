@@ -39,26 +39,30 @@ for arg in "$@"; do
     esac
 done
 
-echo "== resolving $IMAGE to a digest =="
-# Pin the multi-arch index digest: one tag serves every architecture,
-# and the fixed digest makes the run reproducible. A per-arch digest
-# would break arm64 clusters.
-#
-# Tags are mutable, so the expected digest is pinned here and checked
-# on every run: a tag that moved fails setup instead of silently
-# deploying different bytes. Point ZT2_KEYCLOAK_IMAGE_DIGEST (and
-# ZT2_KEYCLOAK_IMAGE with it) at a different pair to roll forward.
+echo "== pinning $IMAGE by digest =="
+# Deploy by the multi-arch index digest, never by tag: one index serves
+# every architecture (a per-arch digest would break arm64 clusters), and
+# the digest names fixed bytes, so every run deploys the same image even
+# after upstream re-pushes the tag. Set ZT2_KEYCLOAK_IMAGE_DIGEST (and
+# ZT2_KEYCLOAK_IMAGE with it) to roll forward deliberately.
 EXPECTED_DIGEST="${ZT2_KEYCLOAK_IMAGE_DIGEST:-sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3}"
+PINNED="${IMAGE%%@*}@${EXPECTED_DIGEST}"
+# skopeo rejects tag+digest references (Kubernetes accepts them and
+# ignores the tag), so check the digest against the bare repository.
+repo="${IMAGE%%@*}"
+[[ "${repo##*/}" == *:* ]] && repo="${repo%:*}"
 require_cmd skopeo
-resolved="sha256:$(skopeo inspect --raw "docker://$IMAGE" | sha256sum | cut -d' ' -f1)"
-[[ -n "$resolved" && "$resolved" != "sha256:" ]] ||
-    { printf "could not resolve an index digest for %s\n" "$IMAGE" >&2; exit 1; }
-if [[ "$resolved" != "$EXPECTED_DIGEST" ]]; then
-    printf "digest mismatch: %s resolves to %s, expected %s (override with ZT2_KEYCLOAK_IMAGE_DIGEST)\n" \
-        "$IMAGE" "$resolved" "$EXPECTED_DIGEST" >&2
-    exit 1
+# Fail now rather than as an ImagePullBackOff after the rollout timeout.
+skopeo inspect --raw "docker://${repo}@${EXPECTED_DIGEST}" >/dev/null ||
+    { printf "pinned image %s is not pullable\n" "$PINNED" >&2; exit 1; }
+# Tag drift is information, not an error: the pin still deploys.
+if [[ "$IMAGE" != *@* ]]; then
+    current="sha256:$(skopeo inspect --raw "docker://$IMAGE" | sha256sum | cut -d' ' -f1)" ||
+        current="unknown (tag lookup failed)"
+    [[ "$current" == "$EXPECTED_DIGEST" ]] ||
+        printf "note: %s now resolves to %s; deploying the pinned %s\n" \
+            "$IMAGE" "$current" "$EXPECTED_DIGEST" >&2
 fi
-PINNED="${IMAGE%%@*}@${resolved}"
 echo "pinned: $PINNED"
 
 echo "== namespace and credentials =="

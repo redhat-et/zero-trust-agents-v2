@@ -61,8 +61,9 @@ deploy/openshift/keycloak/setup-keycloak.sh --reset  # re-import realm
 ```
 
 The server image is pinned by its multi-arch index digest:
-`setup-keycloak.sh` carries the expected digest and fails the run if the
-tag resolves to different bytes. Every available image bundles an
+`setup-keycloak.sh` deploys `image@digest`, so upstream re-pushes of the
+tag never change what runs; it only notes when the tag has moved. Every
+available image bundles an
 OpenJDK affected by CVE-2026-114938, so the deployment sets
 `JAVA_OPTS_APPEND=-XX:-UseBASE64Intrinsics` and setup fails unless the
 running JVM reports `UseBASE64Intrinsics = false`. The canonical issuer
