@@ -57,8 +57,12 @@ export, so a temporary cluster is reproducible:
 ```bash
 deploy/openshift/keycloak/setup-keycloak.sh          # deploy + import realm
 deploy/openshift/keycloak/verify-keycloak.sh         # CVE flag + login checks
-deploy/openshift/keycloak/setup-keycloak.sh --reset  # re-import realm
 ```
+
+The realm is imported once per `keycloak-data` PVC. To pick up a changed
+export, `setup-keycloak.sh --reset` deletes that PVC and re-imports. This
+is destructive: it discards every realm change made since the import,
+users and groups included, so run it only when those changes should go.
 
 The server image is pinned by its multi-arch index digest:
 `setup-keycloak.sh` deploys `image@digest`, so upstream re-pushes of the

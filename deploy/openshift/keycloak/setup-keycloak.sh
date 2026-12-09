@@ -122,7 +122,11 @@ if [[ "${ZT2_KEYCLOAK_ROUTE:-0}" == "1" ]]; then
         oc -n "$NAMESPACE" create route edge keycloak \
             --service=keycloak --port=http >/dev/null
     fi
-    # Admit the router to Keycloak only, not to every zt-demo pod.
+    # Admit the router to Keycloak only, not to every zt-demo pod. This
+    # policy isolates the Keycloak pod, so it must also admit its one
+    # in-cluster client, the token issuer's JWKS fetch: in a namespace
+    # other than zt-demo no other policy would. One policy keeps the
+    # opt-out a single delete, so no leftover can isolate Keycloak.
     oc apply -f - >/dev/null <<EOF
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -140,6 +144,12 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: openshift-ingress
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: zt-demo
+          podSelector:
+            matchLabels:
+              app: token-issuer
       ports:
         - port: 8080
           protocol: TCP
