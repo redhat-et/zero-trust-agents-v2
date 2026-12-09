@@ -38,6 +38,8 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: zt-demo
+        # Router ingress for the opt-in Keycloak Route is a separate,
+        # Keycloak-only policy that setup-keycloak.sh manages.
       ports:
         - port: 8080
           protocol: TCP
