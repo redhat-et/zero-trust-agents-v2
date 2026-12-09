@@ -215,10 +215,12 @@ If the minter shared `:8080`, publishing the authenticated endpoint
 would also publish "mint a token as any user". On OpenShift the minter is
 not used. Token acquisition goes through a loopback `oc port-forward` to
 the Keycloak Service, which preserves the in-cluster issuer.
-`setup-keycloak.sh` also creates an edge Route to `service/keycloak`,
-so the whole realm — the token endpoint included — is reachable through
-the cluster router; delete that Route wherever the realm must not be
-internet-reachable.
+No Route exposes Keycloak by default. `ZT2_KEYCLOAK_ROUTE=1` makes
+`setup-keycloak.sh` create an edge Route to `service/keycloak`, plus a
+NetworkPolicy that admits the router to the Keycloak pod only; the whole
+realm, token endpoint included, is then reachable through the cluster
+router. Every run without the variable deletes both, so a rerun never
+re-exposes the realm.
 
 Host publication and container-network reachability are different
 things. The host port is bound to `127.0.0.1`, but the issuer container
@@ -235,7 +237,7 @@ Subject token claims:
 | `sub` | the user; authoritative groups are looked up by this value |
 | `aud` | `openshell-gateway`, `account`; intended for the gateway exchange |
 | `scope` | generic OIDC scopes, deliberately not the capability |
-| `groups` | groups the supervisor intersects with the requested scope to mint the final token; the demo minter fills them from `config/users.yaml`, while Keycloak groups are authoritative even when empty |
+| `groups` | groups the token issuer intersects with the requested scope when the supervisor asks for the final token; the demo minter fills them from `config/users.yaml`, while Keycloak groups are authoritative even when empty |
 | `demo_token_use` | `user_subject`, the exchange branch discriminator |
 | `exp` | 30 minutes; scenarios mint a fresh token each run |
 
@@ -415,7 +417,7 @@ Scenarios 1, 2, 5, and 6 print decoded JWTs at the points where tokens exist:
 | Scenario | Decoded tokens | Teaching point |
 | -------- | -------------- | -------------- |
 | 1 | subject | identity and attributes, not capability; the final token is injected by the supervisor and never visible |
-| 2 | subject, intermediate | the intermediate has no `hr` scope and no groups |
+| 2 | subject, intermediate | the intermediate carries `groups: [engineering, finance]` but no `hr` scope |
 | 5 | rogue SVID | the SPIFFE ID the issuer prefix-checks is outside the supervisor path |
 | 6 | intermediate, final | capability appears only in the final token |
 
@@ -431,7 +433,7 @@ fastest way to explain the chain without reading code.
 | Token | Key claims | What the claims show |
 | ----- | ---------- | -------------------- |
 | Subject (scenario 2) | `sub: alice`, `groups: [engineering, finance]`, `scope: openid profile email` | identity and attributes, not capability |
-| Intermediate (scenario 2) | `aud: [sandbox SPIFFE ID]`, `scope: openid profile email`, no `groups` | delegation is audience-bound and carries no capability |
+| Intermediate (scenario 2) | `aud: [sandbox SPIFFE ID]`, `scope: openid profile email`, `groups: [engineering, finance]` | delegation is audience-bound; groups carry over, capability does not |
 | Rogue SVID (scenario 5) | `alg: ES256`, `sub: spiffe://openshell.local/rogue/workload/1`, `iss: http://spire-oidc:8080` | the SPIFFE ID the issuer prefix-checks; the 401 shows the assertion was refused |
 | Final (scenario 6) | `aud: [engineering, account]`, `scope: engineering`, `azp: supervisor SPIFFE ID` | capability appears only after the intersection |
 
@@ -453,7 +455,8 @@ Scenario 2 is the clearest single demonstration of mint-time denial:
 1. Alice's subject token carries `groups: [engineering, finance]`.
 2. The `alice-hr` profile requests `scopes: [hr]` with `audience: engineering`.
 3. The issuer mints the intermediate token with `aud` set to the sandbox
-   SPIFFE ID, `scope: openid profile email`, and no groups claim.
+   SPIFFE ID, `scope: openid profile email`, and Alice's verified
+   `groups: [engineering, finance]` copied from the subject token.
 4. The supervisor requests the final token with `audience=engineering` and `scope=hr`.
 5. The issuer intersects `{engineering, finance}` with `{hr}`, gets the
    empty set, and returns `403 insufficient_department_permissions`. No

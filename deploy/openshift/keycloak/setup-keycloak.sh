@@ -2,14 +2,15 @@
 # Stand up the Keycloak identity plane for the zt-demo namespace.
 # Idempotent: safe to re-run on a temporary cluster or an existing one.
 #
-# The image is pinned to a digest resolved at run time, so the same
-# script reproduces the same build on every cluster. Every Keycloak
-# image we can run bundles an OpenJDK affected by CVE-2026-114938
-# (Java4Shell); the mitigation is in the manifest and verify-keycloak.sh
-# fails the run if it did not reach the JVM.
+# The image is deployed by a fixed index digest, so every cluster runs
+# the same bytes. Every Keycloak image we can run bundles an OpenJDK
+# affected by CVE-2026-114938 (Java4Shell); the mitigation is in the
+# manifest and verify-keycloak.sh fails the run if it did not reach the
+# JVM.
 #
-# --with-spiffe becomes meaningful in Task 2 (SPIFFE IdP sidecar);
-# today it only prints a notice.
+# --with-spiffe makes Keycloak trust the SPIRE CA for the SPIFFE IdP.
+# ZT2_KEYCLOAK_ROUTE=1 exposes the realm through an edge Route; without
+# it, every run removes the Route, so a rerun never re-exposes the realm.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -110,19 +111,52 @@ sed -e "s|@KEYCLOAK_IMAGE@|$PINNED|" \
     oc apply -f - >/dev/null
 oc -n "$NAMESPACE" rollout status deployment/keycloak --timeout=300s
 
-if ! oc -n "$NAMESPACE" get route keycloak >/dev/null 2>&1; then
-    # Edge termination serves the router's wildcard cert, so the printed
-    # https:// URL is real rather than an HTTP route with an https scheme.
-    oc -n "$NAMESPACE" create route edge keycloak \
-        --service=keycloak --port=http >/dev/null
+# The Route exposes the whole realm, token endpoint included, through the
+# cluster router. Nothing in the demo needs it (tokens are acquired over
+# a loopback port-forward), so it is opt-in, and every run without the
+# opt-in converges to no Route and no router ingress.
+if [[ "${ZT2_KEYCLOAK_ROUTE:-0}" == "1" ]]; then
+    if ! oc -n "$NAMESPACE" get route keycloak >/dev/null 2>&1; then
+        # Edge termination serves the router's wildcard cert, so the
+        # printed https:// URL is real, not http with an https scheme.
+        oc -n "$NAMESPACE" create route edge keycloak \
+            --service=keycloak --port=http >/dev/null
+    fi
+    # Admit the router to Keycloak only, not to every zt-demo pod.
+    oc apply -f - >/dev/null <<EOF
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-router-to-keycloak
+  namespace: $NAMESPACE
+spec:
+  podSelector:
+    matchLabels:
+      app: keycloak
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-ingress
+      ports:
+        - port: 8080
+          protocol: TCP
+EOF
+    route="https://$(oc -n "$NAMESPACE" get route keycloak -o jsonpath='{.spec.host}')"
+else
+    oc -n "$NAMESPACE" delete route keycloak --ignore-not-found >/dev/null
+    oc -n "$NAMESPACE" delete networkpolicy allow-router-to-keycloak \
+        --ignore-not-found >/dev/null
+    route="none (set ZT2_KEYCLOAK_ROUTE=1 to expose the realm)"
 fi
-route="$(oc -n "$NAMESPACE" get route keycloak -o jsonpath='{.spec.host}')"
 
 issuer="http://keycloak.${NAMESPACE}.svc:8080/realms/${REALM}"
 state_set ZT2_KEYCLOAK_ISSUER "$issuer"
 state_set ZT2_KEYCLOAK_TOKEN_URL "${issuer}/protocol/openid-connect/token"
 state_set ZT2_KEYCLOAK_JWKS_URL "${issuer}/protocol/openid-connect/certs"
-state_set ZT2_KEYCLOAK_ROUTE "$route"
+state_set ZT2_KEYCLOAK_ROUTE_URL "$route"
 
 if [[ "$WITH_SPIFFE" == "1" ]]; then
     echo "== SPIFFE identity provider: trusting the SPIRE CA =="
@@ -156,6 +190,6 @@ cat <<EOF
 
 Keycloak ready.
   issuer:  $issuer
-  route:   https://$route (admin console; also exposes the token endpoint)
+  route:   $route
   realm:   $REALM (imported once; delete PVC keycloak-data to re-import)
 EOF

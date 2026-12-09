@@ -63,13 +63,14 @@ deploy/openshift/keycloak/setup-keycloak.sh --reset  # re-import realm
 The server image is pinned by its multi-arch index digest:
 `setup-keycloak.sh` deploys `image@digest`, so upstream re-pushes of the
 tag never change what runs; it only notes when the tag has moved. Every
-available image bundles an
-OpenJDK affected by CVE-2026-114938, so the deployment sets
-`JAVA_OPTS_APPEND=-XX:-UseBASE64Intrinsics` and setup fails unless the
-running JVM reports `UseBASE64Intrinsics = false`. The canonical issuer
-is the in-cluster Service, `http://keycloak.zt-demo.svc:8080/realms/zt`;
-`setup.sh` keeps a loopback forward on `18082` for password-grant token
-acquisition, so the laptop never needs the Route.
+available image bundles an OpenJDK affected by CVE-2026-114938, so the
+deployment sets `JAVA_OPTS_APPEND=-XX:-UseBASE64Intrinsics` and setup
+fails unless the running JVM reports `UseBASE64Intrinsics = false`. The
+canonical issuer is the in-cluster Service,
+`http://keycloak.zt-demo.svc:8080/realms/zt`; `setup.sh` keeps a loopback
+forward on `18082` for password-grant token acquisition, so the laptop
+needs no Route. Set `ZT2_KEYCLOAK_ROUTE=1` to expose the realm (and the
+admin console) through an edge Route.
 
 The namespaces are `openshell` (gateway), `zt-demo` (issuer and document
 services) and `zt2-sandboxes` (sandboxes). Sandboxes deliberately do not
