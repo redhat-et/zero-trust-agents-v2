@@ -161,6 +161,10 @@ wait_route
 
 echo "== 4/8 zt-demo services =="
 oc apply -f "$ROOT/deploy/openshift/zt-demo/namespace.yaml"
+# Read once here: step 5 deploys Keycloak and step 6 forwards to it, and
+# the token issuer verifies against the same namespace and realm.
+KEYCLOAK_NAMESPACE="${ZT2_KEYCLOAK_NAMESPACE:-zt-demo}"
+KEYCLOAK_REALM="${ZT2_KEYCLOAK_REALM:-zt}"
 gen_signing_key() {
     local key
     key="$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256)"
@@ -174,8 +178,8 @@ if ! oc -n zt-demo get secret zt2-secrets >/dev/null 2>&1; then
     signing_key="$(gen_signing_key)"
     oc -n zt-demo create secret generic zt2-secrets \
         --from-literal=access-token-signing-key="$signing_key" >/dev/null
-elif ! oc -n zt-demo get secret zt2-secrets \
-    -o jsonpath='{.data.access-token-signing-key}' | grep -q .; then
+elif [[ -z "$(oc -n zt-demo get secret zt2-secrets \
+    -o jsonpath='{.data.access-token-signing-key}')" ]]; then
     # A secret from an earlier run carries the retired shared secret but
     # no signing key; add one without disturbing anything else.
     signing_key="$(gen_signing_key)"
@@ -187,6 +191,13 @@ fi
 oc -n zt-demo patch secret zt2-secrets --type merge \
     -p '{"data":{"access-token-secret":null}}' >/dev/null 2>&1 || true
 oc apply -f "$ROOT/deploy/openshift/zt-demo/token-issuer.yaml"
+# The manifest carries the zt-demo/zt defaults; re-derive them from the
+# same variables setup-keycloak.sh uses so an override moves the issuer
+# with the realm it verifies against.
+subject_issuer="http://keycloak.${KEYCLOAK_NAMESPACE}.svc:8080/realms/${KEYCLOAK_REALM}"
+oc -n zt-demo set env deployment/token-issuer \
+    SUBJECT_TOKEN_ISSUER="$subject_issuer" \
+    SUBJECT_TOKEN_JWKS_URL="${subject_issuer}/protocol/openid-connect/certs" >/dev/null
 oc apply -f "$ROOT/deploy/openshift/zt-demo/document-services.yaml"
 oc apply -f "$ROOT/deploy/openshift/zt-demo/networkpolicy.yaml"
 # The images use the mutable :v2 tag with imagePullPolicy: Always, so
@@ -208,8 +219,6 @@ echo "== 6/8 Keycloak token-acquisition forward =="
 # Laptop-side token acquisition: the realm issuer is the in-cluster
 # Service, so a loopback forward preserves the canonical `iss` while
 # keeping the UI-less password grant off a Route.
-KEYCLOAK_NAMESPACE="${ZT2_KEYCLOAK_NAMESPACE:-zt-demo}"
-KEYCLOAK_REALM="${ZT2_KEYCLOAK_REALM:-zt}"
 KEYCLOAK_PORT="${ZT2_KEYCLOAK_LOCAL_PORT:-18082}"
 # The Keycloak forward has its own pidfile: the scenario driver must not
 # mistake it for the retired subject-token minter.

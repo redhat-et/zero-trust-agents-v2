@@ -115,8 +115,12 @@ JWKS before it will accept the new tokens. Plan both halves together.
 - The `demo_token_use` claim, a branch flag that exists only because one
   issuer plays both the gateway and supervisor roles. Use two endpoints or
   two client registrations.
-- The `/demo-subject-token` endpoint, a stand-in for the customer's IdP
-  (Podman only; OpenShift uses Keycloak).
+- The `/demo-subject-token` endpoint, a stand-in for the customer's IdP.
+  The OpenShift `token-issuer` starts it unconditionally on `:8090` —
+  the Deployment declares the port — so it runs on Podman and OpenShift
+  alike, and no configuration disables it; `DEMO_LISTEN_ADDR` only moves
+  it. `oc port-forward` in `zt-demo` reaches it past the NetworkPolicy,
+  so remove the listener from the production issuer build.
 - Keycloak running in `start-dev` with a demo password grant over
   in-cluster HTTP. Production needs TLS, a real login flow, a managed
   database, and a Keycloak image without CVE-2026-114938 — the demo

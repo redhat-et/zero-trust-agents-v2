@@ -213,8 +213,12 @@ The listener split is deliberate:
 
 If the minter shared `:8080`, publishing the authenticated endpoint
 would also publish "mint a token as any user". On OpenShift the minter is
-not used; Keycloak's token endpoint is reached through a loopback
-`oc port-forward`, never a Route or Service.
+not used. Token acquisition goes through a loopback `oc port-forward` to
+the Keycloak Service, which preserves the in-cluster issuer.
+`setup-keycloak.sh` also creates an edge Route to `service/keycloak`,
+so the whole realm — the token endpoint included — is reachable through
+the cluster router; delete that Route wherever the realm must not be
+internet-reachable.
 
 Host publication and container-network reachability are different
 things. The host port is bound to `127.0.0.1`, but the issuer container
@@ -231,7 +235,7 @@ Subject token claims:
 | `sub` | the user; authoritative groups are looked up by this value |
 | `aud` | `openshell-gateway`, `account`; intended for the gateway exchange |
 | `scope` | generic OIDC scopes, deliberately not the capability |
-| `groups` | realistic IdP attribute, used for teaching; not trusted at mint |
+| `groups` | groups the supervisor intersects with the requested scope to mint the final token; the demo minter fills them from `config/users.yaml`, while Keycloak groups are authoritative even when empty |
 | `demo_token_use` | `user_subject`, the exchange branch discriminator |
 | `exp` | 30 minutes; scenarios mint a fresh token each run |
 

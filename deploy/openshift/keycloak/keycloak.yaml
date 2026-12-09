@@ -1,7 +1,8 @@
 # Keycloak for the zt-demo identity plane. Applied by setup-keycloak.sh,
 # which substitutes @KEYCLOAK_IMAGE@ with the pinned
-# image@sha256:digest and creates the keycloak-realm ConfigMap and the
-# keycloak-admin Secret.
+# image@sha256:digest, @KEYCLOAK_NAMESPACE@ with the target namespace
+# and @KEYCLOAK_REALM@ with the realm name, and creates the
+# keycloak-realm ConfigMap and the keycloak-admin Secret.
 #
 # CVE-2026-114938 (Java4Shell): every supported image bundles an
 # affected OpenJDK. JAVA_OPTS_APPEND must stay on the JVM, and
@@ -10,7 +11,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: keycloak-data
-  namespace: zt-demo
+  namespace: @KEYCLOAK_NAMESPACE@
 spec:
   accessModes:
     - ReadWriteOnce
@@ -22,7 +23,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: keycloak
-  namespace: zt-demo
+  namespace: @KEYCLOAK_NAMESPACE@
   labels:
     app: keycloak
 spec:
@@ -60,14 +61,14 @@ spec:
             - name: KC_FEATURES
               value: spiffe
             - name: KC_HOSTNAME
-              value: http://keycloak.zt-demo.svc:8080
+              value: http://keycloak.@KEYCLOAK_NAMESPACE@.svc:8080
             - name: KC_HOSTNAME_STRICT
               value: "false"
             - name: JAVA_OPTS_APPEND
               value: -XX:-UseBASE64Intrinsics
           readinessProbe:
             httpGet:
-              path: /realms/zt
+              path: /realms/@KEYCLOAK_REALM@
               port: http
             initialDelaySeconds: 10
             periodSeconds: 5
@@ -103,7 +104,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: keycloak
-  namespace: zt-demo
+  namespace: @KEYCLOAK_NAMESPACE@
 spec:
   selector:
     app: keycloak

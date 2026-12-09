@@ -43,16 +43,22 @@ echo "== resolving $IMAGE to a digest =="
 # Pin the multi-arch index digest: one tag serves every architecture,
 # and the fixed digest makes the run reproducible. A per-arch digest
 # would break arm64 clusters.
+#
+# Tags are mutable, so the expected digest is pinned here and checked
+# on every run: a tag that moved fails setup instead of silently
+# deploying different bytes. Point ZT2_KEYCLOAK_IMAGE_DIGEST (and
+# ZT2_KEYCLOAK_IMAGE with it) at a different pair to roll forward.
+EXPECTED_DIGEST="${ZT2_KEYCLOAK_IMAGE_DIGEST:-sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3}"
 require_cmd skopeo
 resolved="sha256:$(skopeo inspect --raw "docker://$IMAGE" | sha256sum | cut -d' ' -f1)"
 [[ -n "$resolved" && "$resolved" != "sha256:" ]] ||
     { printf "could not resolve an index digest for %s\n" "$IMAGE" >&2; exit 1; }
-if [[ -n "${ZT2_KEYCLOAK_IMAGE_DIGEST:-}" && "$ZT2_KEYCLOAK_IMAGE_DIGEST" != "$resolved" ]]; then
-    printf "digest mismatch: %s resolves to %s, ZT2_KEYCLOAK_IMAGE_DIGEST is %s\n" \
-        "$IMAGE" "$resolved" "$ZT2_KEYCLOAK_IMAGE_DIGEST" >&2
+if [[ "$resolved" != "$EXPECTED_DIGEST" ]]; then
+    printf "digest mismatch: %s resolves to %s, expected %s (override with ZT2_KEYCLOAK_IMAGE_DIGEST)\n" \
+        "$IMAGE" "$resolved" "$EXPECTED_DIGEST" >&2
     exit 1
 fi
-PINNED="${IMAGE}@${resolved}"
+PINNED="${IMAGE%%@*}@${resolved}"
 echo "pinned: $PINNED"
 
 echo "== namespace and credentials =="
@@ -73,13 +79,30 @@ if [[ "$RESET" == "1" ]]; then
 fi
 
 echo "== realm import ConfigMap =="
+# The export names its realm, and the import creates exactly that name,
+# so a ZT2_KEYCLOAK_REALM override has to be rendered into the export
+# or the issuer and verifier point at a realm that does not exist.
+realm_export="$DIR/realm-zt.json"
+if [[ "$REALM" != "zt" ]]; then
+    realm_export="$(mktemp)"
+    trap 'rm -f "$realm_export"' EXIT
+    python3 - "$DIR/realm-zt.json" "$REALM" >"$realm_export" <<'PY'
+import json, sys
+with open(sys.argv[1]) as f:
+    export = json.load(f)
+export["realm"] = sys.argv[2]
+json.dump(export, sys.stdout, indent=2)
+PY
+fi
 oc -n "$NAMESPACE" create configmap keycloak-realm \
-    --from-file=realm-zt.json="$DIR/realm-zt.json" \
+    --from-file=realm-zt.json="$realm_export" \
     --dry-run=client -o yaml |
     oc apply -f - >/dev/null
 
 echo "== Keycloak =="
-sed "s|@KEYCLOAK_IMAGE@|$PINNED|" "$DIR/keycloak.yaml" |
+sed -e "s|@KEYCLOAK_IMAGE@|$PINNED|" \
+    -e "s|@KEYCLOAK_NAMESPACE@|$NAMESPACE|g" \
+    -e "s|@KEYCLOAK_REALM@|$REALM|g" "$DIR/keycloak.yaml" |
     oc apply -f - >/dev/null
 oc -n "$NAMESPACE" rollout status deployment/keycloak --timeout=300s
 
@@ -129,6 +152,6 @@ cat <<EOF
 
 Keycloak ready.
   issuer:  $issuer
-  route:   https://$route (laptop-side token acquisition)
+  route:   https://$route (admin console; also exposes the token endpoint)
   realm:   $REALM (imported once; delete PVC keycloak-data to re-import)
 EOF

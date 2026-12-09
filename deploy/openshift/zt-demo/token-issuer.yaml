@@ -11,6 +11,9 @@
 # container port with NO Service and NO Route: setup.sh reaches it
 # with `oc port-forward deploy/token-issuer` only, matching Stage 1's
 # loopback-only publish.
+# The SUBJECT_TOKEN_* values below are the zt-demo/zt defaults; setup.sh
+# re-derives both from ZT2_KEYCLOAK_NAMESPACE and ZT2_KEYCLOAK_REALM
+# after applying this file.
 #
 # config/users.yaml and config/agents.yaml are baked into the image at
 # /config/users.yaml and /config/agents.yaml.
