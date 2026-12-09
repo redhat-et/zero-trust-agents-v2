@@ -59,11 +59,24 @@ for profile in "${PROFILES[@]}"; do
 done
 OS=(openshell --gateway zt2 --gateway-endpoint http://127.0.0.1:18083)
 
+# The demo's profile IDs: every zt2-* profile (including ones scenarios
+# render per run) plus the IDs this script imports, read from the
+# templates so a profile outside the zt2- prefix (docsclaw-model) is
+# cleared too instead of failing its re-import.
+DEMO_PROFILE_IDS="$(for p in "${PROFILES[@]}"; do
+    awk '/^id:/ {print $2; exit}' "$ROOT/deploy/podman/profiles/$p.yaml.in"
+done | tr "\n" " ")"
+stale_demo_profiles() {
+    "${OS[@]}" profile list 2>/dev/null | awk -v ids="$DEMO_PROFILE_IDS" '
+        BEGIN { n = split(ids, a, " "); for (i = 1; i <= n; i++) want[a[i]] = 1 }
+        NR > 1 && ($1 ~ /^zt2-/ || ($1 in want)) { print $1 }'
+}
+
 # Profiles are immutable per ID, so a stale zt2-* profile from an earlier
 # run breaks import. Clear the dependency chain (sandboxes -> providers ->
 # profiles) first; sandbox deletion is async, so wait for it before
 # deleting the providers attached to them.
-if "${OS[@]}" profile list 2>/dev/null | awk 'NR>1 && $1 ~ /^zt2-/ {found=1} END {exit !found}'; then
+if [[ -n "$(stale_demo_profiles)" ]]; then
     echo "removing stale demo state (sandboxes, providers, profiles)"
     for sbx in $("${OS[@]}" sandbox list 2>/dev/null | awk 'NR>1 {print $1}'); do
         "${OS[@]}" sandbox delete "$sbx" >/dev/null 2>&1 || true
@@ -75,11 +88,11 @@ if "${OS[@]}" profile list 2>/dev/null | awk 'NR>1 && $1 ~ /^zt2-/ {found=1} END
     for prov in $("${OS[@]}" provider list 2>/dev/null | awk 'NR>1 {print $1}'); do
         "${OS[@]}" provider delete "$prov" >/dev/null 2>&1 || true
     done
-    for prof in $("${OS[@]}" profile list 2>/dev/null | awk 'NR>1 && $1 ~ /^zt2-/ {print $1}'); do
+    for prof in $(stale_demo_profiles); do
         "${OS[@]}" profile delete "$prof" >/dev/null 2>&1 || true
     done
-    if "${OS[@]}" profile list 2>/dev/null | awk 'NR>1 && $1 ~ /^zt2-/ {found=1} END {exit !found}'; then
-        echo "warning: some zt2-* profiles could not be deleted; import may fail" >&2
+    if [[ -n "$(stale_demo_profiles)" ]]; then
+        echo "warning: some demo profiles could not be deleted; import may fail" >&2
     fi
 fi
 

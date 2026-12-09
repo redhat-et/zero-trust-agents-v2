@@ -243,9 +243,25 @@ if ! "${OS[@]}" status >/dev/null 2>&1; then
     printf "gateway registration did not authenticate (run: openshell status)\n" >&2
     exit 1
 fi
+# Agent A's profile is deliberately absent: its peer endpoint is rendered
+# per run by the scenario helper (see WP-B3).
+PROFILES=(alice-engineering alice-hr carol-hr nodelegation
+    engineering-analyst carol-hr-analyst docsclaw-model)
+# The demo's profile IDs: every zt2-* profile (including ones scenarios
+# render per run) plus the IDs this script imports, read from the
+# templates so a profile outside the zt2- prefix (docsclaw-model) is
+# cleared too instead of failing its re-import.
+DEMO_PROFILE_IDS="$(for p in "${PROFILES[@]}"; do
+    awk '/^id:/ {print $2; exit}' "$ROOT/deploy/openshift/profiles/$p.yaml.in"
+done | tr "\n" " ")"
+stale_demo_profiles() {
+    "${OS[@]}" profile list 2>/dev/null | awk -v ids="$DEMO_PROFILE_IDS" '
+        BEGIN { n = split(ids, a, " "); for (i = 1; i <= n; i++) want[a[i]] = 1 }
+        NR > 1 && ($1 ~ /^zt2-/ || ($1 in want)) { print $1 }'
+}
 # Profiles are immutable per ID: clear the dependency chain (sandboxes
 # -> providers -> profiles) from any earlier run first.
-if "${OS[@]}" profile list 2>/dev/null | awk 'NR>1 && $1 ~ /^zt2-/ {found=1} END {exit !found}'; then
+if [[ -n "$(stale_demo_profiles)" ]]; then
     echo "removing stale demo state (sandboxes, providers, profiles)"
     for sbx in $("${OS[@]}" sandbox list 2>/dev/null | awk 'NR>1 {print $1}'); do
         "${OS[@]}" sandbox delete "$sbx" >/dev/null 2>&1 || true
@@ -257,16 +273,12 @@ if "${OS[@]}" profile list 2>/dev/null | awk 'NR>1 && $1 ~ /^zt2-/ {found=1} END
     for prov in $("${OS[@]}" provider list 2>/dev/null | awk 'NR>1 {print $1}'); do
         "${OS[@]}" provider delete "$prov" >/dev/null 2>&1 || true
     done
-    for prof in $("${OS[@]}" profile list 2>/dev/null | awk 'NR>1 && $1 ~ /^zt2-/ {print $1}'); do
+    for prof in $(stale_demo_profiles); do
         "${OS[@]}" profile delete "$prof" >/dev/null 2>&1 || true
     done
 fi
 profile_out_dir="${STATE_DIR}/openshift-profiles"
 mkdir -p "$profile_out_dir"
-# Agent A's profile is deliberately absent: its peer endpoint is rendered
-# per run by the scenario helper (see WP-B3).
-PROFILES=(alice-engineering alice-hr carol-hr nodelegation
-    engineering-analyst carol-hr-analyst docsclaw-model)
 for profile in "${PROFILES[@]}"; do
     dept="$(profile_dept "$profile")"
     substitute_profile "$ROOT/deploy/openshift/profiles/$profile.yaml.in" "$dept" \
