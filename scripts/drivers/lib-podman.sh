@@ -84,17 +84,19 @@ register_sandbox() {
     # non-match; capture-then-parse keeps that a normal empty result.
     grep "SPIFFE ID" <<<"$out" | head -1 || true
     # Block until the entry is in the agent's cache before the first
-    # sandbox request: the supervisor caches a failed token grant, so a
-    # request racing propagation (10-15 s on a cold or busy host) fails
-    # every later retry too. A fixed sleep cannot cover that; gating on
-    # fetch_svid is not an option either (see its comment). The entry ID
-    # is unique per creation, so it also covers a reused sandbox ID whose
-    # entry already exists and a deleted-then-recreated one.
+    # sandbox request: a request racing propagation (10-15 s on a cold or
+    # busy host) is refused an identity, and the supervisor can cache that
+    # failed grant (seen in the A2A path, #22). A fixed sleep cannot cover
+    # that; gating on fetch_svid is not an option either (see its
+    # comment). The entry ID is unique per creation, so a recreated entry
+    # cannot match an older one's log line.
     local entry_id
+    # `|| true`: a failing podman exec must reach the guard below rather
+    # than abort the caller silently under set -e and pipefail.
     entry_id="$(podman exec zt2-spire-server /opt/spire/bin/spire-server entry show \
         -socketPath /run/spire/server/private/api.sock \
         -spiffeID "spiffe://openshell.local/openshell/sandbox/$id" 2>/dev/null |
-        awk '/^Entry ID/ {print $NF; exit}')"
+        awk '/^Entry ID/ {print $NF; exit}' || true)"
     if [[ -z "$entry_id" ]]; then
         printf "no SPIRE entry for sandbox %s after registration\n" "$id" >&2
         return 1
@@ -103,18 +105,32 @@ register_sandbox() {
 }
 
 # wait_for_agent_entry ENTRY_ID — wait until the SPIRE agent has synced
-# the registration entry. The agent logs "Creating X509-SVID
-# entry_id=<id>" when a new entry reaches its cache (it mints the SVID
-# eagerly, before any workload asks), so the log is a readiness signal
-# that needs no probe container carrying the sandbox's labels.
+# the registration entry. The agent logs `msg="Creating X509-SVID"
+# entry_id=<id>` when an entry reaches its in-memory cache (it mints the
+# SVID eagerly, before any workload asks), so the log is a readiness
+# signal that needs no probe container carrying the sandbox's labels.
+#
+# Only lines since the current agent process started count: a restarted
+# agent rebuilds its cache and logs every entry again, so an older line
+# would claim an entry the new process has not synced yet. The match
+# assumes SPIRE's default text log format (agent.conf sets no
+# log_format); with log_format = "json" it would never match.
 wait_for_agent_entry() {
-    local entry_id="$1" timeout="${SPIFFE_PROPAGATION_TIMEOUT:-60}" waited=0
-    while (( waited < timeout )); do
-        if [[ "$(podman logs zt2-spire-agent 2>&1)" == *"entry_id=$entry_id "* ]]; then
+    local entry_id="$1" timeout="${SPIFFE_PROPAGATION_TIMEOUT:-60}"
+    local deadline=$((SECONDS + timeout)) started logs
+    while (( SECONDS < deadline )); do
+        if ! started="$(podman inspect zt2-spire-agent \
+            --format '{{.State.StartedAt.Unix}}' 2>/dev/null)" ||
+            ! logs="$(podman logs --since "$started" zt2-spire-agent 2>&1)"; then
+            printf "SPIRE agent container zt2-spire-agent is unreachable\n" >&2
+            return 1
+        fi
+        if awk -v id="entry_id=$entry_id " \
+            'index($0, "msg=\"Creating X509-SVID\"") && index($0, id) {found = 1}
+             END {exit !found}' <<<"$logs"; then
             return 0
         fi
         sleep 1
-        waited=$((waited + 1))
     done
     printf "SPIRE agent did not sync entry %s within %ss\n" "$entry_id" "$timeout" >&2
     return 1
