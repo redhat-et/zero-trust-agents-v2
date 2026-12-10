@@ -55,9 +55,14 @@ both exchange hops (ADR-0001). The realm and its clients are a JSON
 export, so a temporary cluster is reproducible:
 
 ```bash
-deploy/openshift/keycloak/setup-keycloak.sh          # deploy + import realm
-deploy/openshift/keycloak/verify-keycloak.sh         # CVE flag + login checks
+deploy/openshift/keycloak/setup-keycloak.sh --with-spiffe  # deploy + import realm
+deploy/openshift/keycloak/verify-keycloak.sh               # CVE flag + login checks
 ```
+
+`setup.sh` passes `--with-spiffe`, which makes Keycloak trust the SPIRE CA
+for the SPIFFE identity provider; pass it on a standalone rerun too, or the
+run removes that trust and restarts Keycloak. An unchanged rerun leaves the
+Keycloak pod, and the `18082` forward bound to it, in place.
 
 The realm is imported once per `keycloak-data` PVC. To pick up a changed
 export, `setup-keycloak.sh --reset` deletes that PVC and re-imports. This
