@@ -135,8 +135,24 @@ sandbox_upload() {
 # the agent config at $WORKSPACE_DIR/agent, retrying while the SVID
 # propagates (the supervisor caches a failed token grant). Stdout is the
 # answer only; the tool trace goes to stderr. Sets SANDBOX_ASK_OUTPUT
-# and SANDBOX_ASK_TRACE.
+# and SANDBOX_ASK_TRACE. EXPECTED must be non-empty: an empty one would
+# match any answer, including one whose tool call failed.
 sandbox_ask() {
+    if [[ -z "${3:-}" ]]; then
+        printf "sandbox_ask: empty EXPECTED matches any answer; use sandbox_ask_any\n" >&2
+        return 2
+    fi
+    run_sandbox_ask "$@"
+}
+
+# sandbox_ask_any NAME PROMPT [ATTEMPTS] — like sandbox_ask, but accept
+# the first answer docsclaw returns without judging it. Only for callers
+# that assert on the trace or on a peer's log afterwards.
+sandbox_ask_any() {
+    run_sandbox_ask "$1" "$2" "" "${3:-18}"
+}
+
+run_sandbox_ask() {
     local name="$1" prompt="$2" expected="$3" attempts="${4:-18}"
     local output="" trace=""
     for _ in $(seq 1 "$attempts"); do

@@ -28,8 +28,8 @@ write_agent_config "$ROOT/agents/doc-assistant" "$STATE_DIR/a2a/a" "" \
 sandbox_upload alice-a2a "$STATE_DIR/a2a/a/agent" "$WORKSPACE_DIR" >/dev/null
 
 echo "  == A is told to call the hr analyst =="
-sandbox_ask alice-a2a \
-    "Use the a2a_call tool with peer hr-analyst to summarize DOC-004." "" || true
+sandbox_ask_any alice-a2a \
+    "Use the a2a_call tool with peer hr-analyst to summarize DOC-004." || true
 show_trace
 
 if [[ "$SANDBOX_ASK_TRACE" != *a2a_call* ]]; then
