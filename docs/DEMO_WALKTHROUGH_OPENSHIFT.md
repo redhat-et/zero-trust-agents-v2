@@ -306,11 +306,12 @@ covers the north–south path (scenarios 13 and 14) and the deny in scenario
 
 ## Images
 
-The cluster is amd64, so both image sources must be real amd64 builds.
+Both images are multi-arch manifest lists (amd64 and arm64), so each
+node or host pulls the build for its own architecture.
 
 | Image | How it is produced |
 | ----- | ------------------ |
-| `quay.io/panni/zt2-{token-issuer,document-service}:v2` | `deploy/openshift/build-images.sh` |
+| `quay.io/panni/zt2-{token-issuer,document-service}:v2` | `deploy/openshift/build-images.sh` (multi-arch index) |
 | Tarvik agent image | `ghcr.io/redhat-et/tarvik:0.22.0-openshell` (published multi-arch index) |
 
 Use the `-openshell` variant, not the default Tarvik image: the

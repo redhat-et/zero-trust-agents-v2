@@ -75,7 +75,8 @@ The same scenarios run against a ROSA/OpenShift 4.19+ cluster with the
 Kubernetes compute driver — the production-representative path.
 Prerequisites: `oc` logged in, Helm 3, the `openshell` CLI, and the
 service images pushed to quay.io
-(`deploy/openshift/build-images.sh`, run from a linux/amd64 host).
+(`deploy/openshift/build-images.sh`, which builds amd64 and arm64
+manifest lists on any host).
 If the quay repositories are private, `setup.sh` creates the
 `zt2-quay` pull secret in-cluster from your local podman
 credentials automatically.
