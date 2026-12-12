@@ -224,10 +224,15 @@ KEYCLOAK_PORT="${ZT2_KEYCLOAK_LOCAL_PORT:-18082}"
 # mistake it for the retired subject-token minter.
 [[ -f "$STATE_DIR/keycloak-forward.pid" ]] && kill_pidfile "$STATE_DIR/keycloak-forward.pid"
 [[ -f "$STATE_DIR/openshift-forward.pid" ]] && kill_pidfile "$STATE_DIR/openshift-forward.pid"
-nohup oc -n "$KEYCLOAK_NAMESPACE" port-forward --address 127.0.0.1 svc/keycloak "${KEYCLOAK_PORT}:8080" >/dev/null 2>&1 &
+nohup oc -n "$KEYCLOAK_NAMESPACE" port-forward --address 127.0.0.1 svc/keycloak "${KEYCLOAK_PORT}:8080" >"$STATE_DIR/keycloak-forward.log" 2>&1 &
 FORWARD_PID=$!
 echo "$FORWARD_PID" >"$STATE_DIR/keycloak-forward.pid"
 trap 'kill "$FORWARD_PID" 2>/dev/null || true' EXIT
+if ! await_port_forward "$FORWARD_PID" "$STATE_DIR/keycloak-forward.log"; then
+    printf "no Keycloak forward on 127.0.0.1:%s (set ZT2_KEYCLOAK_LOCAL_PORT to a free port)\n" \
+        "$KEYCLOAK_PORT" >&2
+    exit 1
+fi
 ready=0
 for _ in $(seq 1 20); do
     if curl -fsS --max-time 2 "http://127.0.0.1:${KEYCLOAK_PORT}/realms/${KEYCLOAK_REALM}" >/dev/null 2>&1; then
