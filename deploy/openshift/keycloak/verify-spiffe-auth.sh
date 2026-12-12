@@ -15,10 +15,13 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 export STATE_DIR="${STATE_DIR:-$ROOT/.zt2-state}"
+# shellcheck source=deploy/openshift/lib.sh
+source "$ROOT/deploy/openshift/lib.sh"
 
 NAMESPACE="${ZT2_KEYCLOAK_NAMESPACE:-zt-demo}"
 REALM="${ZT2_KEYCLOAK_REALM:-zt}"
-LOCAL_PORT="${ZT2_KEYCLOAK_LOCAL_PORT:-18081}"
+# Same temporary port as verify-keycloak.sh; see the note there.
+LOCAL_PORT="${ZT2_KEYCLOAK_VERIFY_PORT:-19182}"
 SVID_AUDIENCE="${ZT2_SVID_AUDIENCE:-http://keycloak.${NAMESPACE}.svc:8080/realms/${REALM}}"
 TOKEN_URL="http://127.0.0.1:${LOCAL_PORT}/realms/${REALM}/protocol/openid-connect/token"
 GATEWAY_SPIFFE_ID="spiffe://openshell.local/ns/openshell/sa/openshell"
@@ -49,9 +52,11 @@ echo "== client_credentials with the SVID =="
 work="$(mktemp -d)"
 ok="$work/ok.json"
 bad="$work/bad.json"
-oc -n "$NAMESPACE" port-forward --address 127.0.0.1 svc/keycloak "${LOCAL_PORT}:8080" >/dev/null 2>&1 &
+oc -n "$NAMESPACE" port-forward --address 127.0.0.1 svc/keycloak "${LOCAL_PORT}:8080" >"$work/pf.log" 2>&1 &
 PF_PID=$!
 trap 'kill "$PF_PID" 2>/dev/null || true; rm -rf "$work"' EXIT
+await_port_forward "$PF_PID" "$work/pf.log" ||
+    fail "no forward to svc/keycloak on 127.0.0.1:${LOCAL_PORT} (set ZT2_KEYCLOAK_VERIFY_PORT to a free port)"
 for _ in $(seq 1 30); do
     curl -fsS --max-time 2 "http://127.0.0.1:${LOCAL_PORT}/realms/${REALM}/.well-known/openid-configuration" >/dev/null 2>&1 && break
     sleep 2

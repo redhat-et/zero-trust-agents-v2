@@ -87,3 +87,22 @@ kill_pidfile() {
     fi
     rm -f "$1"
 }
+
+# await_port_forward PID LOG — wait until `oc port-forward` (PID, output
+# in LOG) has bound its local port. oc prints "Forwarding from" once it
+# listens and exits when the port is taken; probing the port before
+# either would reach whatever else listens there. Returns 1, with oc's
+# output on stderr, if the forward exited or never bound.
+await_port_forward() {
+    local pid="$1" log="$2"
+    for _ in $(seq 1 30); do
+        grep -q "^Forwarding from" "$log" 2>/dev/null && return 0
+        if ! kill -0 "$pid" 2>/dev/null; then
+            printf "port-forward exited: %s\n" "$(tr '\n' ' ' <"$log")" >&2
+            return 1
+        fi
+        sleep 1
+    done
+    printf "port-forward did not bind within 30s\n" >&2
+    return 1
+}

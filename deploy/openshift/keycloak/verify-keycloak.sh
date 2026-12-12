@@ -13,9 +13,16 @@
 # twice; this verifier does not call it (that would recurse).
 set -euo pipefail
 
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# shellcheck source=deploy/openshift/lib.sh
+source "$ROOT/deploy/openshift/lib.sh"
+
 NAMESPACE="${ZT2_KEYCLOAK_NAMESPACE:-zt-demo}"
 REALM="${ZT2_KEYCLOAK_REALM:-zt}"
-LOCAL_PORT="${ZT2_KEYCLOAK_LOCAL_PORT:-18081}"
+# A temporary forward of its own: not 18081 (the Podman demo's SPIRE
+# OIDC port) and not setup.sh's persistent forward
+# (ZT2_KEYCLOAK_LOCAL_PORT, 18082), so it binds with either one up.
+LOCAL_PORT="${ZT2_KEYCLOAK_VERIFY_PORT:-19182}"
 EXPECTED_ISSUER="${ZT2_KEYCLOAK_ISSUER:-http://keycloak.${NAMESPACE}.svc:8080/realms/${REALM}}"
 TOKEN_URL="http://127.0.0.1:${LOCAL_PORT}/realms/${REALM}/protocol/openid-connect/token"
 DISCOVERY_URL="http://127.0.0.1:${LOCAL_PORT}/realms/${REALM}/.well-known/openid-configuration"
@@ -48,9 +55,12 @@ else
 fi
 
 echo "== 3/4 discovery issuer =="
-oc -n "$NAMESPACE" port-forward --address 127.0.0.1 svc/keycloak "${LOCAL_PORT}:8080" >/dev/null 2>&1 &
+pf_log="$(mktemp)"
+oc -n "$NAMESPACE" port-forward --address 127.0.0.1 svc/keycloak "${LOCAL_PORT}:8080" >"$pf_log" 2>&1 &
 PF_PID=$!
-trap 'kill "$PF_PID" 2>/dev/null || true' EXIT
+trap 'kill "$PF_PID" 2>/dev/null || true; rm -f "$pf_log"' EXIT
+await_port_forward "$PF_PID" "$pf_log" ||
+    fail "no forward to svc/keycloak on 127.0.0.1:${LOCAL_PORT} (set ZT2_KEYCLOAK_VERIFY_PORT to a free port)"
 for _ in $(seq 1 30); do
     curl -fsS --max-time 2 "$DISCOVERY_URL" >/dev/null 2>&1 && break
     sleep 2
