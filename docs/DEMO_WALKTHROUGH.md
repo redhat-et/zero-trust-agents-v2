@@ -284,15 +284,23 @@ intersection with OPA at request time.
 ### Preflight
 
 Requirements: a running podman machine, openshell 0.1.8, Go 1.22+, openssl,
-curl, python3. Build the demo container images if they are missing:
+curl, python3. The demo runs two service images; `make build` only
+produces host binaries. Either build the images locally:
 
 ```bash
 deploy/podman/scripts/build-images.sh
 ```
 
-`make build` only produces host binaries; the demo runs the images above.
-A fresh clone needs `build-images.sh` even though the README quick start
-does not mention it yet.
+or use the published multi-arch (amd64 and arm64) images and skip the
+build:
+
+```bash
+export TOKEN_ISSUER_IMAGE=quay.io/panni/zt2-token-issuer:v2
+export DOCUMENT_SERVICE_IMAGE=quay.io/panni/zt2-document-service:v2
+```
+
+Setup pulls a published image only when it is missing locally; run
+`podman pull` on both to pick up a newer push.
 
 ### What setup creates
 

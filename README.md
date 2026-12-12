@@ -36,6 +36,10 @@ $ scripts/teardown.sh
 The setup script adds one line to the podman VM's `/etc/hosts`
 (`token-issuer.zt-demo.svc`); teardown explains how to remove it.
 
+To skip `build-images.sh`, set `TOKEN_ISSUER_IMAGE` and
+`DOCUMENT_SERVICE_IMAGE` to the published multi-arch images (see
+[the walkthrough's preflight](docs/DEMO_WALKTHROUGH.md#preflight)).
+
 ## Quick start (Fedora/RHEL, rootless podman)
 
 Requirements: podman 5.x (rootless, `systemctl --user enable --now
