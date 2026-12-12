@@ -40,11 +40,26 @@ write_agent_config "$ROOT/agents/doc-assistant" "$STATE_DIR/a2a/a" "" \
 sandbox_upload alice-a2a "$STATE_DIR/a2a/a/agent" "$WORKSPACE_DIR" >/dev/null
 
 echo "  == A asks B =="
-if ! sandbox_ask alice-a2a \
-    "Ask the engineering-analyst peer to review document DOC-001 and summarize it." ""; then
-    fail "A's a2a_call to B did not succeed"
-fi
+# tarvik exits 0 even when a tool call fails, so A's answer proves
+# nothing on its own. Only a call that reached B adds an authenticated
+# request to B's log; retry until one does.
+b_auth_count() { agent_log eng-analyst | grep -c 'request authenticated' || true; }
+B_AUTH_BEFORE="$(b_auth_count)"
+reached_b=0
+for _ in 1 2 3; do
+    sandbox_ask_any alice-a2a \
+        "Ask the engineering-analyst peer to review document DOC-001 and summarize it." ||
+        fail "A's tarvik ask never ran"
+    if (( $(b_auth_count) > B_AUTH_BEFORE )); then
+        reached_b=1
+        break
+    fi
+done
 show_trace
+if (( ! reached_b )); then
+    printf "  A's answer: %s\n" "$SANDBOX_ASK_OUTPUT"
+    fail "A's a2a_call never reached B (no new authenticated request in B's log)"
+fi
 [[ -n "$SANDBOX_ASK_OUTPUT" ]] || fail "A returned an empty answer"
 
 if [[ "$SANDBOX_ASK_TRACE" != *a2a_call* ]]; then
