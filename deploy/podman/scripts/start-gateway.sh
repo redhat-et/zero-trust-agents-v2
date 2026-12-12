@@ -29,6 +29,10 @@ if [[ -z "${SPIRE_AGENT_SOCKET_HOST_PATH:-}" ]]; then
     printf "SPIRE_AGENT_SOCKET_HOST_PATH is required (set by spire/start-spire.sh)\n" >&2
     exit 1
 fi
+# Mount the socket's directory, not the socket file: a file bind mount pins
+# the inode at container start, so a restarted SPIRE agent (which creates a
+# new socket) would leave the gateway on a dead one.
+spire_socket_dir="$(dirname "$SPIRE_AGENT_SOCKET_HOST_PATH")"
 if ! PODMAN_SOCKET="$(detect_podman_socket)"; then
     printf "could not find a Podman API socket; set PODMAN_SOCKET\n" >&2
     exit 1
@@ -112,7 +116,7 @@ run podman run -d \
     -p "127.0.0.1:${GATEWAY_PORT}:8080" \
     -p "127.0.0.1:${GATEWAY_HEALTH_PORT}:8081" \
     -v "$(podman_socket_volume "$PODMAN_SOCKET" "$podman_socket_in_container")" \
-    -v "${SPIRE_AGENT_SOCKET_HOST_PATH}:${SPIRE_AGENT_SOCKET_HOST_PATH}:z" \
+    -v "${spire_socket_dir}:${spire_socket_dir}:z" \
     -v "${gateway_dir}:${gateway_dir}:z" \
     -e "OPENSHELL_GATEWAY_CONFIG=${config_path}" \
     -e "OPENSHELL_DB_URL=sqlite:${gateway_dir}/gateway.db?mode=rwc" \
