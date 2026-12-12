@@ -42,7 +42,7 @@ MODEL_PORT="${MODEL_PORT:-443}"
 # Agent A's profile is deliberately absent: its peer endpoint is
 # rendered per run by the scenario helper (see WP-B3).
 PROFILES=(alice-engineering alice-hr carol-hr nodelegation
-    engineering-analyst carol-hr-analyst docsclaw-model)
+    engineering-analyst carol-hr-analyst tarvik-model)
 profile_out_dir="${STATE_DIR}/profiles"
 mkdir -p "$profile_out_dir"
 for profile in "${PROFILES[@]}"; do
@@ -61,11 +61,13 @@ OS=(openshell --gateway zt2 --gateway-endpoint http://127.0.0.1:18083)
 
 # The demo's profile IDs: every zt2-* profile (including ones scenarios
 # render per run) plus the IDs this script imports, read from the
-# templates so a profile outside the zt2- prefix (docsclaw-model) is
-# cleared too instead of failing its re-import.
+# templates so a profile outside the zt2- prefix (tarvik-model) is
+# cleared too instead of failing its re-import. docsclaw-model is the
+# model profile's ID from before the DocsClaw -> Tarvik rename; listing
+# it clears that profile from gateways set up before the rename.
 DEMO_PROFILE_IDS="$(for p in "${PROFILES[@]}"; do
     awk '/^id:/ {print $2; exit}' "$ROOT/deploy/podman/profiles/$p.yaml.in"
-done | tr "\n" " ")"
+done | tr "\n" " ") docsclaw-model"
 stale_demo_profiles() {
     "${OS[@]}" profile list 2>/dev/null | awk -v ids="$DEMO_PROFILE_IDS" '
         BEGIN { n = split(ids, a, " "); for (i = 1; i <= n; i++) want[a[i]] = 1 }

@@ -28,11 +28,11 @@ HR_URL="http://document-hr.zt-demo.svc.cluster.local:8080"
 # log must target /sandbox (verified 2026-11-10: /sandbox is writable,
 # /workspace returns EACCES).
 WORKSPACE_DIR="/sandbox"
-# Agent image: the published DocsClaw 0.21.0 OpenShell variant. That tag
-# is a multi-arch index (amd64 + arm64); the default DocsClaw image is
+# Agent image: the published Tarvik 0.22.0 OpenShell variant. That tag
+# is a multi-arch index (amd64 + arm64); the default Tarvik image is
 # not suitable here because it lacks tar (needed by `sandbox upload`)
-# and the /sandbox workspace. DOCSCLAW_IMAGE overrides for local builds.
-AGENT_IMAGE="${DOCSCLAW_IMAGE:-ghcr.io/redhat-et/docsclaw:0.21.0-openshell}"
+# and the /sandbox workspace. TARVIK_IMAGE overrides for local builds.
+AGENT_IMAGE="${TARVIK_IMAGE:-ghcr.io/redhat-et/tarvik:0.22.0-openshell}"
 # The issuer as a sandbox pod reaches it: full FQDN, because the sandbox
 # resolver has no search domains.
 ISSUER_EGRESS_HOST="${ZT2_ISSUER_EGRESS_HOST:-token-issuer.zt-demo.svc.cluster.local}"

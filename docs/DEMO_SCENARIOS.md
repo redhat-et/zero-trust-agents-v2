@@ -13,8 +13,8 @@ when scenarios are added:
 | Range | Stage | What it covers | Status here |
 | ----- | ----- | -------------- | ----------- |
 | 1–6 | v1 lineage | curl sandboxes, the exchange chain, mint-time and resource denies | implemented |
-| 7–10 | Stage A | single-agent DocsClaw: summarise, deny, prompt injection, Carol's path | planned, not implemented |
-| 11–15 | Stage B | agent-to-agent between DocsClaw sandboxes | implemented |
+| 7–10 | Stage A | single-agent Tarvik: summarise, deny, prompt injection, Carol's path | planned, not implemented |
+| 11–15 | Stage B | agent-to-agent between Tarvik sandboxes | implemented |
 
 Scenarios 7–10 belong to the single-agent stage and are not implemented in
 this repository; the numbers stay reserved so scenario references remain
@@ -130,7 +130,7 @@ The differences from the Podman path:
 
 ## Agent-to-agent scenarios (11–15)
 
-Scenarios 11–15 run DocsClaw agents inside the v2 stack and let one
+Scenarios 11–15 run Tarvik agents inside the v2 stack and let one
 agent call another over A2A. The agent image and provider profile are
 Stage A artifacts; the model endpoint is supplied by the environment.
 

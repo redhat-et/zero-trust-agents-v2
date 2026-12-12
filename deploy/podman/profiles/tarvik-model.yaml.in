@@ -1,9 +1,9 @@
-# DocsClaw model endpoint (Stage A prerequisite for the A2A scenarios).
+# Tarvik model endpoint (Stage A prerequisite for the A2A scenarios).
 # The key lives in the provider under the profile's env var name; the
 # sandbox only ever sees the supervisor's placeholder.
-id: docsclaw-model
-display_name: DocsClaw model
-description: MaaS endpoint used by the DocsClaw agents
+id: tarvik-model
+display_name: Tarvik model
+description: MaaS endpoint used by the Tarvik agents
 category: inference
 credentials:
   - name: api_key
@@ -19,5 +19,5 @@ endpoints:
     access: read-write
     enforcement: enforce
 binaries:
-  - /usr/local/bin/docsclaw
+  - /usr/local/bin/tarvik
 inference_capable: true

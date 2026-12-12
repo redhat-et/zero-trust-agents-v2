@@ -8,10 +8,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE_DIR="${STATE_DIR:-$ROOT/.zt2-state}"
 mkdir -p "$STATE_DIR"
 
-# DocsClaw agent wiring shared by the A2A scenarios. The model provider
+# Tarvik agent wiring shared by the A2A scenarios. The model provider
 # and its three non-secret environment variables are Stage A artifacts;
 # the API key itself stays in the provider, never in the sandbox.
-MODEL_PROVIDER="${MODEL_PROVIDER:-docsclaw-model}"
+MODEL_PROVIDER="${MODEL_PROVIDER:-tarvik-model}"
 SANDBOX_ENV=()
 
 ZT2_DRIVER="${ZT2_DRIVER:-podman}"
@@ -141,7 +141,7 @@ sandbox_ask() {
     local output="" trace=""
     for _ in $(seq 1 "$attempts"); do
         if output="$("${OS[@]}" sandbox exec --name "$name" --no-tty -- \
-            docsclaw ask --config-dir "$WORKSPACE_DIR/agent" --trace "$prompt" 2>"$STATE_DIR/$name-ask.err")"; then
+            tarvik ask --config-dir "$WORKSPACE_DIR/agent" --trace "$prompt" 2>"$STATE_DIR/$name-ask.err")"; then
             trace="$(cat "$STATE_DIR/$name-ask.err")"
             if [[ "$output" == *"$expected"* ]]; then
                 SANDBOX_ASK_OUTPUT="$output"
@@ -177,7 +177,7 @@ for svc in json.load(sys.stdin).get("services") or []:
 ' "$sandbox" "$service"
 }
 
-# ensure_model_provider — create the DocsClaw model provider once per
+# ensure_model_provider — create the Tarvik model provider once per
 # gateway. The credential key is the profile's env var name, and the key
 # travels only in the command environment, never on argv.
 ensure_model_provider() {
@@ -191,7 +191,7 @@ ensure_model_provider() {
         return 1
     fi
     LLM_API_KEY="$LLM_API_KEY" "${OS[@]}" provider create --name "$MODEL_PROVIDER" \
-        --type docsclaw-model --credential LLM_API_KEY >/dev/null
+        --type tarvik-model --credential LLM_API_KEY >/dev/null
 }
 
 # create_agent_service NAME PROVIDER PORT — create an agent sandbox
@@ -251,7 +251,7 @@ require_agent_env() {
     fi
 }
 
-# agent_log NAME — print an agent's docsclaw log from inside its sandbox.
+# agent_log NAME — print an agent's tarvik log from inside its sandbox.
 agent_log() {
     "${OS[@]}" sandbox exec --name "$1" --no-tty -- cat "$WORKSPACE_DIR/serve.log"
 }
@@ -270,7 +270,7 @@ agent_provider() {
 
 # write_agent_config SRC DEST CALLER_SVID [PEER_URL HR_PEER_URL] — copy
 # an agent's prompt and card into DEST/agent and render its
-# agent-config.yaml with the driver's hosts. DocsClaw reads the agent's
+# agent-config.yaml with the driver's hosts. Tarvik reads the agent's
 # workspace from tools.workspace, so @WORKSPACE@ is the driver's
 # WORKSPACE_DIR (the K8s driver mounts the PVC at /sandbox).
 write_agent_config() {
@@ -301,18 +301,18 @@ write_agent_config() {
     fi
 }
 
-# start_docsclaw_serve NAME — start the agent service inside a sandbox.
-# --host 0.0.0.0 is required whenever inbound auth is on: docsclaw then
+# start_tarvik_serve NAME — start the agent service inside a sandbox.
+# --host 0.0.0.0 is required whenever inbound auth is on: tarvik then
 # defaults the bind address to loopback, which the service proxy cannot
 # reach.
-start_docsclaw_serve() {
+start_tarvik_serve() {
     local name="$1" code
     # Launch detached, then poll health in a separate exec. A single
     # combined exec fails the whole scenario on a transient gateway
     # transport error, and re-running the launch on a retry would try to
     # bind port 8000 twice.
     "${OS[@]}" sandbox exec --name "$name" --no-tty -- sh -c \
-        "nohup docsclaw serve --config-dir $WORKSPACE_DIR/agent --host 0.0.0.0 --port 8000 >$WORKSPACE_DIR/serve.log 2>&1 &" \
+        "nohup tarvik serve --config-dir $WORKSPACE_DIR/agent --host 0.0.0.0 --port 8000 >$WORKSPACE_DIR/serve.log 2>&1 &" \
         >/dev/null 2>&1 || true
     for _ in $(seq 1 10); do
         code="$("${OS[@]}" sandbox exec --name "$name" --no-tty -- \
@@ -321,7 +321,7 @@ start_docsclaw_serve() {
         [[ "$code" == "200" ]] && return 0
         sleep 3
     done
-    printf "docsclaw serve did not become healthy in %s (got '%s')\n" \
+    printf "tarvik serve did not become healthy in %s (got '%s')\n" \
         "$name" "$code" >&2
     "${OS[@]}" sandbox exec --name "$name" --no-tty -- sh -c \
         "cat $WORKSPACE_DIR/serve.log" >&2 || true

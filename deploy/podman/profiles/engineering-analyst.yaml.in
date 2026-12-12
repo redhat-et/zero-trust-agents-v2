@@ -48,4 +48,4 @@ endpoints:
     access: read-only
     enforcement: enforce
 binaries:
-  - /usr/local/bin/docsclaw
+  - /usr/local/bin/tarvik

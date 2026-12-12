@@ -55,4 +55,4 @@ endpoints:
 binaries:
   - /usr/bin/curl
   - /usr/local/bin/curl
-  - /usr/local/bin/docsclaw
+  - /usr/local/bin/tarvik

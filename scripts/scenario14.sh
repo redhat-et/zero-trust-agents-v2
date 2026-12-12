@@ -19,7 +19,7 @@ register_sandbox "$C_ID" >/dev/null
 write_agent_config "$ROOT/agents/hr-analyst" "$STATE_DIR/a2a/c" \
     "spiffe://openshell.local/openshell/sandbox/not-the-replay-caller"
 sandbox_upload hr-analyst "$STATE_DIR/a2a/c/agent" "$WORKSPACE_DIR" >/dev/null
-start_docsclaw_serve hr-analyst
+start_tarvik_serve hr-analyst
 
 # The replay is issued from this host, so it goes through the service URL
 # the gateway publishes locally, not the sandbox relay.

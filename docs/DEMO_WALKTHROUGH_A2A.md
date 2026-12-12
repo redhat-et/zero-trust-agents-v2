@@ -1,7 +1,7 @@
 # Agent-to-agent walkthrough
 
 A hands-on walkthrough of the agent-to-agent (A2A) part of the demo: two
-DocsClaw agents in separate sandboxes, the profile wiring that lets one
+Tarvik agents in separate sandboxes, the profile wiring that lets one
 reach the other, and the token that B verifies before it will answer. It
 complements `docs/DEMO_WALKTHROUGH.md` (the single-agent runtime),
 `docs/ARCHITECTURE.md` (the A2A flow diagram) and `docs/DEMO_SCENARIOS.md`
@@ -57,13 +57,13 @@ supervisor mints a separate token for the document fetch.
 ```mermaid
 flowchart LR
     subgraph LA["sandbox A: alice-a2a"]
-        AA["DocsClaw<br/>assistant"]
+        AA["Tarvik<br/>assistant"]
         AS["supervisor"]
         AA --> AS
     end
     subgraph LB["sandbox B: eng-analyst"]
         BS["supervisor"]
-        BB["DocsClaw<br/>engineering analyst"]
+        BB["Tarvik<br/>engineering analyst"]
         BS --> BB
     end
     GW["OpenShell gateway"]
@@ -81,7 +81,7 @@ flowchart LR
 ```
 
 Every line out of sandbox B passes through B's supervisor, which is what
-injects the token: DocsClaw asks for the document, the supervisor
+injects the token: Tarvik asks for the document, the supervisor
 performs B's own exchange (6) and forwards the request already carrying a
 bearer token (7). The single edge to the issuer (6) is both the inbound
 JWKS fetch for verification and the outbound exchange for the document
@@ -123,7 +123,7 @@ sequenceDiagram
     participant GW as Gateway
     participant TI as Token issuer
     participant SB as Supervisor B
-    participant B as DocsClaw B
+    participant B as Tarvik B
     participant DS as Document service
 
     A->>SA: a2a_call engineering-analyst
@@ -154,7 +154,7 @@ sequenceDiagram
 
 The caller's token stops at B. The document fetch is B's own exchange,
 which is why B's profile needs the document endpoint even though A
-already has one. DocsClaw never holds a token: it opens a connection, and
+already has one. Tarvik never holds a token: it opens a connection, and
 its supervisor attaches the bearer token on the way out.
 
 ## How the token gets the right audience
@@ -179,7 +179,7 @@ because A2A is a `POST`. A read-only endpoint fails at A's supervisor with
 
 **A — `alice-a2a`.** Two endpoints: the engineering document service and
 B's exposed host, both read-write; an audience override for each; and the
-`docsclaw` binary so the agent, not just curl, may use them. The peer
+`tarvik` binary so the agent, not just curl, may use them. The peer
 endpoint carries a runtime URL, so the profile is rendered per run rather
 than imported once at setup.
 
@@ -253,11 +253,11 @@ config needs B's URL. The harness runs them in this order:
 3. Render and import A's profile with B's reachable host and port.
 4. Create A and read its sandbox ID.
 5. Render and upload B's config with A's exact SVID.
-6. Start `docsclaw serve --host 0.0.0.0` in B.
+6. Start `tarvik serve --host 0.0.0.0` in B.
 7. Render and upload A's config with B's URL.
 8. Ask A.
 
-`--host 0.0.0.0` matters: with inbound auth on, DocsClaw binds loopback by
+`--host 0.0.0.0` matters: with inbound auth on, Tarvik binds loopback by
 default, which the service proxy cannot reach.
 
 ## Running scenarios 11–15
@@ -269,7 +269,7 @@ discovery yet. Run the OpenShift demo with scenarios 12–14 instead; see
 `docs/DEMO_WALKTHROUGH_OPENSHIFT.md`.
 
 The numbers follow the integration plan, so scenarios 7–10 (Stage A,
-single-agent DocsClaw) do not exist here; the gap is explained in
+single-agent Tarvik) do not exist here; the gap is explained in
 `docs/DEMO_SCENARIOS.md`.
 
 The agent scenarios need a model endpoint. They exit 2 rather than report
@@ -330,7 +330,7 @@ plan are in `docs/DEMO_WALKTHROUGH_OPENSHIFT.md`.
 | Every inbound request `invalid_issuer` | `issuer` string differs from `ACCESS_TOKEN_ISSUER` | Use the exact value, including `:8080` |
 | `403 caller_not_allowed` for the intended caller | Allowlist has the prefix, or a stale sandbox ID | Use the exact `spiffe://…/sandbox/<id>` for this run |
 | `sandbox upload` fails on OpenShift | Uploading to `/workspace`, which is read-only there | Use the driver's workspace (`/sandbox`); see the OpenShift doc |
-| Sandbox never starts on OpenShift | The DocsClaw image is arm64 or mislabeled | Build a real `linux/amd64` image |
+| Sandbox never starts on OpenShift | The Tarvik image is arm64 or mislabeled | Build a real `linux/amd64` image |
 | A returns a tool error instead of an answer | Peer URL unreachable, or wrong port | Check A's trace for the actual dial target |
 
 ## Next steps
