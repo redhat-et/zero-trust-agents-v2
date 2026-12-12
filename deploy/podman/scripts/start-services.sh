@@ -13,7 +13,13 @@ source "${SCRIPT_DIR}/../spire/common.sh"
 require_cmd podman
 require_cmd openssl
 
+# Locally built images by default (build-images.sh). Set both to the
+# published multi-arch tags to skip the local build:
+#   TOKEN_ISSUER_IMAGE=quay.io/panni/zt2-token-issuer:v2
+#   DOCUMENT_SERVICE_IMAGE=quay.io/panni/zt2-document-service:v2
 IMAGE_PREFIX="${IMAGE_PREFIX:-localhost/zt2}"
+TOKEN_ISSUER_IMAGE="${TOKEN_ISSUER_IMAGE:-${IMAGE_PREFIX}/token-issuer}"
+DOCUMENT_SERVICE_IMAGE="${DOCUMENT_SERVICE_IMAGE:-${IMAGE_PREFIX}/document-service}"
 NETWORK="${PODMAN_NETWORK}"
 TOKEN_ISSUER_CONTAINER="${TOKEN_ISSUER_CONTAINER:-zt2-token-issuer}"
 STATE_DIR="${STATE_DIR:-$(mktemp -d)}"
@@ -91,7 +97,7 @@ run podman run -d \
     -e "PORT=:8080" \
     -e "USERS_FILE=/config/users.yaml" \
     -e "AGENTS_FILE=/config/agents.yaml" \
-    "${IMAGE_PREFIX}/token-issuer"
+    "$TOKEN_ISSUER_IMAGE"
 
 if ! wait_for_http "http://127.0.0.1:${TOKEN_ISSUER_HOST_PORT}/healthz" "token issuer (main)"; then
     podman logs "$TOKEN_ISSUER_CONTAINER" >&2 || true
@@ -115,7 +121,7 @@ for dept in "${DOC_DEPTS[@]}"; do
         -e "ACCESS_TOKEN_ISSUER=${TOKEN_ISSUER_BASE_URL}" \
         -e "DEPARTMENT=${dept}" \
         -e "PORT=:8080" \
-        "${IMAGE_PREFIX}/document-service"
+        "$DOCUMENT_SERVICE_IMAGE"
 done
 
 # Map the issuer's .svc name (see TOKEN_ISSUER_BASE_URL above).
