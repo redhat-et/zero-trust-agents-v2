@@ -146,7 +146,7 @@ sandbox_ask() {
 }
 
 # sandbox_ask_any NAME PROMPT [ATTEMPTS] — like sandbox_ask, but accept
-# the first answer docsclaw returns without judging it. Only for callers
+# the first answer tarvik returns without judging it. Only for callers
 # that assert on the trace or on a peer's log afterwards.
 sandbox_ask_any() {
     run_sandbox_ask "$1" "$2" "" "${3:-18}"

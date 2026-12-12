@@ -40,7 +40,7 @@ write_agent_config "$ROOT/agents/doc-assistant" "$STATE_DIR/a2a/a" "" \
 sandbox_upload alice-a2a "$STATE_DIR/a2a/a/agent" "$WORKSPACE_DIR" >/dev/null
 
 echo "  == A asks B =="
-# docsclaw exits 0 even when a tool call fails, so A's answer proves
+# tarvik exits 0 even when a tool call fails, so A's answer proves
 # nothing on its own. Only a call that reached B adds an authenticated
 # request to B's log; retry until one does.
 b_auth_count() { agent_log eng-analyst | grep -c 'request authenticated' || true; }
@@ -49,7 +49,7 @@ reached_b=0
 for _ in 1 2 3; do
     sandbox_ask_any alice-a2a \
         "Ask the engineering-analyst peer to review document DOC-001 and summarize it." ||
-        fail "A's docsclaw ask never ran"
+        fail "A's tarvik ask never ran"
     if (( $(b_auth_count) > B_AUTH_BEFORE )); then
         reached_b=1
         break
