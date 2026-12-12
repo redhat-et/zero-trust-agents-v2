@@ -11,6 +11,8 @@
 # ZT2_IMAGE_PLATFORMS (default linux/amd64,linux/arm64) picks the
 # platforms to rebuild; the published entries for any other platform are
 # kept, so rebuilding one architecture never drops another from the tag.
+# If the published list cannot be read, the script stops before pushing;
+# ZT2_IMAGE_FRESH=1 starts an empty list (first push to a new repository).
 #
 # Usage: build-images.sh [--no-push]
 #   --no-push  build the manifest lists locally and stop before pushing
@@ -67,10 +69,25 @@ seed_list() {
     elif "${PODMAN[@]}" image exists "$image"; then
         "${PODMAN[@]}" rmi "$image" >/dev/null
     fi
-    if ! "${PODMAN[@]}" manifest create --all "$image" "docker://${image}" >/dev/null 2>&1; then
-        printf "no published %s to keep other platforms from; the list holds only %s\n" \
-            "$image" "$PLATFORMS" >&2
+    if [[ "${ZT2_IMAGE_FRESH:-0}" == "1" ]]; then
+        printf "ZT2_IMAGE_FRESH=1: the list holds only %s\n" "$PLATFORMS" >&2
         return 0
+    fi
+    local err
+    if ! err="$("${PODMAN[@]}" manifest create --all "$image" "docker://${image}" 2>&1 >/dev/null)"; then
+        # Only a registry's "no such tag/repository" answer means there is
+        # nothing to keep. Any other error (network, auth) could hide a
+        # published list, and pushing without it would drop its platforms.
+        if grep -qiE 'manifest unknown|name unknown' <<<"$err"; then
+            printf "no published %s; the list holds only %s\n" "$image" "$PLATFORMS" >&2
+            return 0
+        fi
+        printf "cannot read the published %s:\n  %s\n" "$image" "$(tail -1 <<<"$err")" >&2
+        if ((PUSH)); then
+            printf "Not pushing: it could drop the platforms not rebuilt. For the first\npush to a new repository (quay.io answers 'unauthorized'), set ZT2_IMAGE_FRESH=1.\n" >&2
+            exit 1
+        fi
+        printf "continuing without it (--no-push)\n" >&2
     fi
     "${PODMAN[@]}" manifest inspect "$image" |
         jq -r '.manifests[] | "\(.digest) \(.platform.os)/\(.platform.architecture)"' |
