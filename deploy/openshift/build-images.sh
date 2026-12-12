@@ -8,6 +8,10 @@
 # connection instead of the local one; push credentials must then exist
 # on that host (`podman --remote --connection NAME login quay.io`).
 #
+# ZT2_IMAGE_PLATFORMS (default linux/amd64,linux/arm64) picks the
+# platforms to rebuild; the published entries for any other platform are
+# kept, so rebuilding one architecture never drops another from the tag.
+#
 # Usage: build-images.sh [--no-push]
 #   --no-push  build the manifest lists locally and stop before pushing
 #
@@ -30,10 +34,14 @@ case "${1:-}" in
         ;;
 esac
 
-command -v podman >/dev/null 2>&1 || {
-    printf "required command 'podman' not found\n" >&2
-    exit 1
-}
+for cmd in podman jq; do
+    command -v "$cmd" >/dev/null 2>&1 || {
+        printf "required command '%s' not found\n" "$cmd" >&2
+        exit 1
+    }
+done
+# os/arch of each platform built (variant dropped), as ",os/arch,...,".
+built=",$(sed -E 's#(^|,)([^/,]+/[^/,]+)/[^,]*#\1\2#g' <<<"$PLATFORMS"),"
 
 PODMAN=(podman)
 [[ -n "$CONNECTION" ]] && PODMAN=(podman --remote --connection "$CONNECTION")
@@ -48,17 +56,38 @@ if ((PUSH)) && ! "${PODMAN[@]}" login --get-login quay.io >/dev/null 2>&1; then
     exit 1
 fi
 
-build() {
-    local name="$1" containerfile="$2"
-    local image="quay.io/${NAMESPACE}/${name}:${TAG}"
-    printf '== building %s (%s on %s) ==\n' "$image" "$PLATFORMS" "$where"
-    # Start from an empty list: --manifest appends, so a rerun would
-    # otherwise stack a second entry per platform onto the old list.
+# Start the local list from the published one, minus the platforms this
+# run builds: --manifest appends, so a stale local list would stack a
+# second entry per platform, and an empty one would drop the platforms
+# not rebuilt (ZT2_IMAGE_PLATFORMS=linux/arm64 must keep amd64 in :v2).
+seed_list() {
+    local image="$1" digest platform
     if "${PODMAN[@]}" manifest exists "$image"; then
         "${PODMAN[@]}" manifest rm "$image" >/dev/null
     elif "${PODMAN[@]}" image exists "$image"; then
         "${PODMAN[@]}" rmi "$image" >/dev/null
     fi
+    if ! "${PODMAN[@]}" manifest create --all "$image" "docker://${image}" >/dev/null 2>&1; then
+        printf "no published %s to keep other platforms from; the list holds only %s\n" \
+            "$image" "$PLATFORMS" >&2
+        return 0
+    fi
+    "${PODMAN[@]}" manifest inspect "$image" |
+        jq -r '.manifests[] | "\(.digest) \(.platform.os)/\(.platform.architecture)"' |
+        while read -r digest platform; do
+            if [[ "$built" == *",${platform},"* ]]; then
+                "${PODMAN[@]}" manifest remove "$image" "$digest" >/dev/null
+            else
+                printf "keeping the published %s entry\n" "$platform"
+            fi
+        done
+}
+
+build() {
+    local name="$1" containerfile="$2"
+    local image="quay.io/${NAMESPACE}/${name}:${TAG}"
+    printf '== building %s (%s on %s) ==\n' "$image" "$PLATFORMS" "$where"
+    seed_list "$image"
     "${PODMAN[@]}" build --platform "$PLATFORMS" --manifest "$image" \
         -f "$containerfile" "$ROOT"
     if ((PUSH)); then
