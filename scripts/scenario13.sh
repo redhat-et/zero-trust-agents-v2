@@ -19,7 +19,7 @@ register_sandbox "$B_ID" >/dev/null
 write_agent_config "$ROOT/agents/engineering-analyst" "$STATE_DIR/a2a/b" \
     "spiffe://openshell.local/openshell/sandbox/this-call-has-no-token"
 sandbox_upload eng-analyst "$STATE_DIR/a2a/b/agent" "$WORKSPACE_DIR" >/dev/null
-start_docsclaw_serve eng-analyst
+start_tarvik_serve eng-analyst
 
 URL="$(service_url eng-analyst agent)"
 URL="${URL%/}"
@@ -27,7 +27,7 @@ URL="${URL%/}"
 echo "  service URL: $URL"
 
 # The service route needs a moment after the gateway registers it, and the
-# sandbox health server can answer 502 until docsclaw is listening, so
+# sandbox health server can answer 502 until tarvik is listening, so
 # poll rather than sampling once.
 RESPONSE=""
 for _ in $(seq 1 30); do

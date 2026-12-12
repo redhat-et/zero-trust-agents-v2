@@ -183,7 +183,7 @@ feature (a supervisor that can exchange an inbound token rather than
 only its own), and is a candidate upstream proposal.
 
 A second roadmap item: wrapping mainstream agents (Codex, Pi, OpenClaw)
-with an A2A adapter that reuses DocsClaw's `pkg/inboundauth`. The point
+with an A2A adapter that reuses Tarvik's `pkg/inboundauth`. The point
 of the demo is that the security model does not depend on the agent —
 verification sits at the network boundary, not in the agent's prompt.
 

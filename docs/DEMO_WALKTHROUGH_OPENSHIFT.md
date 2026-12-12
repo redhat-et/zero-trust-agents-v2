@@ -10,7 +10,7 @@ agent-to-agent layer).
 Status: verified on ROSA 4.22 (amd64), 2026-11-18. Scenarios 1–6 and
 12–14 pass under `ZT2_DRIVER=openshift` with Keycloak as the identity
 provider; 11 and 15 remain blocked by the upstream exposure limitation
-described below, even with DocsClaw 0.21.0.
+described below, even with DocsClaw 0.21.0 (now Tarvik).
 
 ## The driver abstraction
 
@@ -172,7 +172,7 @@ flowchart LR
         DS["document-*.zt-demo.svc"]
     end
     subgraph SB["sandbox"]
-        CURL["curl / docsclaw"]
+        CURL["curl / tarvik"]
     end
 
     SC --> P1 --> TI
@@ -209,10 +209,10 @@ touch /workspace/x → Permission denied
 ```
 
 The driver therefore reports `WORKSPACE_DIR=/sandbox`, and the harness
-uploads agent configs there, runs `docsclaw serve --config-dir
+uploads agent configs there, runs `tarvik serve --config-dir
 /sandbox/agent`, and renders `tools.workspace` to the same value. A
 follow-up to make `/sandbox` exist in the image (so both drivers can use
-one path) is tracked in `redhat-et/docsclaw#130`.
+one path) is tracked in `redhat-et/tarvik#130`.
 
 ## Exposed services and how to call them
 
@@ -266,7 +266,7 @@ denied by A's supervisor before egress, so it runs and passes.
 ### Why the gateway Route cannot be A's in-cluster path
 
 A 2026-11-12 probe tried the two forms that would keep the gateway in the
-east–west path. Both are blocked upstream, not in DocsClaw:
+east–west path. Both are blocked upstream, not in Tarvik:
 
 - **Gateway Route + `Host: <authority>`:** works from a plain pod (`200`
   via `54.164.165.249`), but the same hostname also resolves to
@@ -279,7 +279,7 @@ east–west path. Both are blocked upstream, not in DocsClaw:
   TLS) followed by `SSL_ERROR_SYSCALL`. The supervisor cannot verify the
   gateway's self-signed chart certificate on the upstream leg.
 
-A DocsClaw `host_header` option would therefore be necessary but not
+A Tarvik `host_header` option would therefore be necessary but not
 sufficient: the application never controls that upstream TLS handshake.
 `tls: passthrough` would skip the MITM but also disables the L7
 inspection that injects A's minted token; `allow_uninspected_credentials`
@@ -311,11 +311,11 @@ The cluster is amd64, so both image sources must be real amd64 builds.
 | Image | How it is produced |
 | ----- | ------------------ |
 | `quay.io/panni/zt2-{token-issuer,document-service}:v2` | `deploy/openshift/build-images.sh` |
-| DocsClaw agent image | `ghcr.io/redhat-et/docsclaw:0.21.0-openshell` (published multi-arch index) |
+| Tarvik agent image | `ghcr.io/redhat-et/tarvik:0.22.0-openshell` (published multi-arch index) |
 
-Use the `-openshell` variant, not the default DocsClaw image: the
+Use the `-openshell` variant, not the default Tarvik image: the
 OpenShell build adds `tar` (needed by `sandbox upload`) and the
-`/sandbox` workspace the Kubernetes driver mounts. `DOCSCLAW_IMAGE`
+`/sandbox` workspace the Kubernetes driver mounts. `TARVIK_IMAGE`
 overrides it for a local build.
 
 ## Running the scenarios
@@ -330,7 +330,7 @@ ZT2_DRIVER=openshift scripts/scenario14.sh
 
 Scenarios 11 and 12 need `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL` and
 exit 2 without them; 13, 14 and 15 run without a model. For the MaaS
-endpoint, `LLM_BASE_URL` must include `/v1`: DocsClaw appends
+endpoint, `LLM_BASE_URL` must include `/v1`: Tarvik appends
 `/chat/completions`, so a base without `/v1` gets a 503 from the gateway.
 For other OpenAI-compatible endpoints, use the base path the provider
 documents.
@@ -349,7 +349,7 @@ Two behaviours differ from Podman and are expected, not failures:
 | Sandbox stuck in `ConfigurationPending` | `openshell-client-tls` missing in `zt2-sandboxes` | Re-run `setup.sh`; it copies the secret |
 | Sandbox pod `Init:ImagePullBackOff`, `unauthorized` | Private image and no pull secret in `zt2-sandboxes` | Make the repo public or add a pull secret |
 | `Exec format error` spawning `sleep` | Arm64 or mislabeled image on an amd64 node | Rebuild for amd64 and use a fresh tag |
-| `docsclaw serve` cannot write its log | Workspace path is `/workspace`, which is read-only | Use `/sandbox` (`WORKSPACE_DIR`) |
+| `tarvik serve` cannot write its log | Workspace path is `/workspace`, which is read-only | Use `/sandbox` (`WORKSPACE_DIR`) |
 | Scenario sees a stale image after a rebuild | `if_not_present` pull policy on the node | Push a new tag |
 | Scenario 6 reaches the wrong stack | OpenShift and Podman share a host port | Use the `191xx` block; bind `--address 127.0.0.1` |
 | `401` at every exchange just after a rollout | Issuer still waiting for `SPIRE_JWKS_CA_FILE` | Wait a few seconds; it retries for 30 s |

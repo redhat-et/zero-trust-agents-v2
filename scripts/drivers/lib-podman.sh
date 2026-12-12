@@ -19,9 +19,9 @@ OS=(openshell --gateway zt2 --gateway-endpoint http://127.0.0.1:18083)
 # shellcheck source=../../deploy/podman/spire/common.sh
 source "$ROOT/deploy/podman/spire/common.sh"
 
-# Agent (DocsClaw) sandboxes run the derived image; the model endpoint is
+# Agent (Tarvik) sandboxes run the derived image; the model endpoint is
 # a host-published MaaS host reached through its own provider profile.
-AGENT_IMAGE="${DOCSCLAW_IMAGE:-ghcr.io/redhat-et/docsclaw:0.21.0-openshell}"
+AGENT_IMAGE="${TARVIK_IMAGE:-ghcr.io/redhat-et/tarvik:0.22.0-openshell}"
 # Where agent configs and the serve log live inside a sandbox. Container
 # sandboxes keep the image's writable /workspace.
 WORKSPACE_DIR="/workspace"
