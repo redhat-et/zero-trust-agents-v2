@@ -225,11 +225,18 @@ type JWKSVerifier struct {
 	lastFailure time.Time
 }
 
-// NewJWKSVerifier fetches keys from url, cached for 60 seconds.
+// NewJWKSVerifier fetches keys from url, cached for 60 seconds, with a
+// client that trusts the system roots.
 func NewJWKSVerifier(url string) *JWKSVerifier {
+	return NewJWKSVerifierWithClient(url, &http.Client{Timeout: 10 * time.Second})
+}
+
+// NewJWKSVerifierWithClient is NewJWKSVerifier with a caller-supplied
+// HTTP client, e.g. one that trusts a private CA for the JWKS endpoint.
+func NewJWKSVerifierWithClient(url string, client *http.Client) *JWKSVerifier {
 	return &JWKSVerifier{
 		url:    url,
-		client: &http.Client{Timeout: 10 * time.Second},
+		client: client,
 		keys:   make(map[string]crypto.PublicKey),
 	}
 }

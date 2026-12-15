@@ -399,3 +399,28 @@ func selfSignedCertDER(t *testing.T) []byte {
 	}
 	return der
 }
+
+// TestNewCAClientTrustsFile — the CA-file client shared by the SPIRE
+// and subject-token JWKS fetches trusts exactly the given bundle.
+func TestNewCAClientTrustsFile(t *testing.T) {
+	ts, _ := jwksTLSServer(t)
+	client, err := newCAClient(caFile(t, ts), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Get(ts.URL)
+	if err != nil {
+		t.Fatalf("want TLS trusted via CA file, got %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+}
+
+func TestNewCAClientMissingFile(t *testing.T) {
+	_, err := newCAClient("/nonexistent/ca.crt", 100*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "/nonexistent/ca.crt") {
+		t.Fatalf("want error naming the path, got %v", err)
+	}
+}

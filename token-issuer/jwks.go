@@ -70,18 +70,16 @@ func NewJWKSVerifier(uri, spireIssuer, svidAudience string) JWKSVerifier {
 	caPath := os.Getenv("SPIRE_JWKS_CA_FILE")
 	var caModTime time.Time
 	if caPath != "" {
-		pool := x509.NewCertPool()
-		if !waitForCABundle(caPath, pool, 30*time.Second) {
-			log.Fatalf("jwks: no certificates readable from SPIRE_JWKS_CA_FILE %s after 30s", caPath)
+		c, err := newCAClient(caPath, 30*time.Second)
+		if err != nil {
+			log.Fatalf("jwks: SPIRE_JWKS_CA_FILE: %v", err)
 		}
 		mt, err := caBundleModTime(caPath)
 		if err != nil {
 			log.Fatalf("jwks: stat SPIRE_JWKS_CA_FILE %s: %v", caPath, err)
 		}
 		caModTime = mt
-		transport := http.DefaultTransport.(*http.Transport).Clone()
-		transport.TLSClientConfig = &tls.Config{RootCAs: pool}
-		client.Transport = transport
+		client = c
 	}
 	return &jwksVerifier{
 		uri:         uri,
@@ -131,6 +129,19 @@ func (v *jwksVerifier) reloadCABundle() {
 
 // waitForCABundle reads pemBytes from path into pool, retrying until
 // the deadline (the spiffe-helper sidecar may not have written it yet).
+// newCAClient returns an HTTP client whose TLS roots are exactly the
+// certificates in caPath, waiting up to wait for the file to appear
+// (sidecars and projected ConfigMaps can lag pod start).
+func newCAClient(caPath string, wait time.Duration) (*http.Client, error) {
+	pool := x509.NewCertPool()
+	if !waitForCABundle(caPath, pool, wait) {
+		return nil, fmt.Errorf("no certificates readable from %s after %s", caPath, wait)
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{RootCAs: pool}
+	return &http.Client{Timeout: 10 * time.Second, Transport: transport}, nil
+}
+
 func waitForCABundle(path string, pool *x509.CertPool, deadline time.Duration) bool {
 	deadlineAt := time.Now().Add(deadline)
 	for {

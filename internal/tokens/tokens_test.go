@@ -595,3 +595,26 @@ func TestSignerRejectsRS256Header(t *testing.T) {
 		t.Fatal("the local signer must reject a non-ES256 header")
 	}
 }
+
+// TestJWKSVerifierWithClientTLS — a caller-supplied client is what
+// lets the subject-token verifier trust a private CA (the OpenShift
+// service CA on a ZTVP hub); the default client must not.
+func TestJWKSVerifierWithClientTLS(t *testing.T) {
+	s := newTestSigner(t)
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		raw, err := s.PublicJWKS()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write(raw)
+	}))
+	t.Cleanup(ts.Close)
+	tok := signOrFail(t, s, testClaims())
+	if _, err := NewJWKSVerifierWithClient(ts.URL, ts.Client()).Verify(tok); err != nil {
+		t.Fatalf("want verified with the trusting client, got %v", err)
+	}
+	if _, err := NewJWKSVerifier(ts.URL).Verify(tok); err == nil {
+		t.Fatal("want error from the default client against an untrusted CA")
+	}
+}
