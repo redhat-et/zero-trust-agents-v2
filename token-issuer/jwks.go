@@ -291,8 +291,8 @@ func (v *jwksVerifier) VerifySVID(jwt string, subjectPrefix string) (tokens.Clai
 	if !claims.HasAudience(v.svidAud) {
 		return nil, fmt.Errorf("svid audience did not include %q", v.svidAud)
 	}
-	if sub := claims.String("sub"); !strings.HasPrefix(sub, subjectPrefix) {
-		return nil, fmt.Errorf("svid subject %q did not start with %q", sub, subjectPrefix)
+	if sub := claims.String("sub"); !subjectMatches(sub, subjectPrefix) {
+		return nil, fmt.Errorf("svid subject %q did not match %q", sub, subjectPrefix)
 	}
 	return claims, nil
 }
@@ -303,4 +303,13 @@ func b64ToBytes(b64 string) ([]byte, error) {
 		return nil, fmt.Errorf("decode jwk coordinate: %w", err)
 	}
 	return raw, nil
+}
+
+// subjectMatches treats an expected value ending in "/" as a path
+// prefix and anything else as an exact SPIFFE ID.
+func subjectMatches(sub, expected string) bool {
+	if strings.HasSuffix(expected, "/") {
+		return strings.HasPrefix(sub, expected)
+	}
+	return sub == expected
 }

@@ -424,3 +424,35 @@ func TestNewCAClientMissingFile(t *testing.T) {
 		t.Fatalf("want error naming the path, got %v", err)
 	}
 }
+
+// An expected ID with no trailing slash is an exact SPIFFE ID, not a
+// path prefix: ZTVP's fallback identity hands ns/openshell/sa/<any SA>
+// to the gateway namespace, so a look-alike SA must not pass.
+const exactGatewayID = "spiffe://td.example/ns/openshell/sa/openshell"
+
+func TestVerifySVIDExactIDAccepts(t *testing.T) {
+	ts, ecKey, _ := jwksServer(t)
+	v := newVerifier(t, ts.URL)
+	svid := signES256SVID(t, ecKey, "ec-1", validSVIDClaims(exactGatewayID))
+	if _, err := v.VerifySVID(svid, exactGatewayID); err != nil {
+		t.Fatalf("want exact ID accepted, got %v", err)
+	}
+}
+
+func TestVerifySVIDExactIDRejectsLookalike(t *testing.T) {
+	ts, ecKey, _ := jwksServer(t)
+	v := newVerifier(t, ts.URL)
+	svid := signES256SVID(t, ecKey, "ec-1", validSVIDClaims(exactGatewayID+"2"))
+	if _, err := v.VerifySVID(svid, exactGatewayID); err == nil {
+		t.Fatal("want look-alike SA rejected by the exact gateway ID")
+	}
+}
+
+func TestVerifySVIDPathPrefixUnchanged(t *testing.T) {
+	ts, ecKey, _ := jwksServer(t)
+	v := newVerifier(t, ts.URL)
+	svid := signES256SVID(t, ecKey, "ec-1", validSVIDClaims(gatewayPrefix+"abc"))
+	if _, err := v.VerifySVID(svid, gatewayPrefix); err != nil {
+		t.Fatalf("want path prefix still matching, got %v", err)
+	}
+}

@@ -41,8 +41,10 @@ var DepartmentAudiences = map[string]bool{
 }
 
 type Config struct {
-	Users               []User
-	Agents              []Agent
+	Users  []User
+	Agents []Agent
+	// GatewayPrefix and SupervisorPrefix: a value ending in "/" is a
+	// SPIFFE path prefix; any other value must equal the SVID's sub.
 	GatewayPrefix       string
 	SupervisorPrefix    string
 	SPIREIssuer         string
