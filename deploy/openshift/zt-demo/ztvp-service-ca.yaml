@@ -1,0 +1,12 @@
+# ZTVP mode only (setup.sh --ztvp): the OpenShift service CA, injected
+# by the service-ca operator. On a ZTVP hub both Keycloak
+# (keycloak-service-serving) and SPIRE's OIDC discovery service present
+# service-CA-signed certificates; the token issuer trusts this bundle
+# for both JWKS fetches (SUBJECT_TOKEN_JWKS_CA_FILE, SPIRE_JWKS_CA_FILE).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zt2-service-ca
+  namespace: zt-demo
+  annotations:
+    service.beta.openshift.io/inject-cabundle: "true"

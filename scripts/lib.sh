@@ -46,12 +46,26 @@ mint_subject_token() {
                 printf "ZT2_KEYCLOAK_LOCAL_URL not set (run deploy/openshift/setup.sh)\n" >&2
                 return 1
             }
-        curl -fsS -X POST \
+        # ZTVP hub (setup.sh --ztvp): HTTPS through the forward, verified
+        # against the service CA, with a portless Host header so the
+        # token's iss is the canonical realm URL; the password comes
+        # from the Vault-backed secret.
+        local kc=(curl) password="$user"
+        if [[ -n "${ZT2_KEYCLOAK_CA:-}" ]]; then
+            local port="${ZT2_KEYCLOAK_LOCAL_URL##*:}"
+            kc=(curl --cacert "$ZT2_KEYCLOAK_CA"
+                --resolve "${ZT2_KEYCLOAK_HOST}:${port}:127.0.0.1"
+                -H "Host: ${ZT2_KEYCLOAK_HOST}")
+            password="$(oc get secret -n "${ZT2_KEYCLOAK_PASSWORD_SECRET%%/*}" \
+                "${ZT2_KEYCLOAK_PASSWORD_SECRET#*/}" \
+                -o go-template="{{index .data \"${user}-password\" | base64decode}}")" || return 1
+        fi
+        "${kc[@]}" -fsS -X POST \
             "${ZT2_KEYCLOAK_LOCAL_URL}/realms/${ZT2_KEYCLOAK_REALM:-zt}/protocol/openid-connect/token" \
             -d grant_type=password \
             -d "client_id=login-${user}" \
             -d "username=${user}" \
-            -d "password=${user}" \
+            --data-urlencode "password=${password}" \
             -d scope=openid |
             python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])'
     else
