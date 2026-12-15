@@ -34,7 +34,8 @@ done
 source "$(dirname "${BASH_SOURCE[0]}")/ztvp.sh"
 
 ZT2_QUAY_NS="${ZT2_QUAY_NS:-panni}"
-ZT2_IMAGE_TAG="${ZT2_IMAGE_TAG:-v2}"
+# ZT2_IMAGE_TAG defaults after the mode is known: :ztvp on a ZTVP hub
+# (ztvp_default_image_tag), :v2 otherwise.
 SPIRE_CHART_VERSION="${SPIRE_CHART_VERSION:-0.29.0}"
 SPIRE_CRDS_VERSION="${SPIRE_CRDS_VERSION:-0.5.0}"
 OPENSHELL_CHART_VERSION="${OPENSHELL_CHART_VERSION:-0.1.8}"
@@ -87,10 +88,12 @@ ensure_pull_secret() {
 }
 
 if [[ "$ZT2_ZTVP" == "1" ]]; then
+    ztvp_default_image_tag
     ztvp_precheck
     ztvp_derive
     echo "ZTVP hub: trust domain $ZT2_TRUST_DOMAIN, Keycloak issuer $ZT2_KEYCLOAK_ISSUER"
 fi
+ZT2_IMAGE_TAG="${ZT2_IMAGE_TAG:-v2}"
 
 echo "== 1/8 SPIRE (hardened charts) =="
 if [[ "$ZT2_ZTVP" == "1" ]]; then

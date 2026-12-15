@@ -13,6 +13,29 @@ ZTVP_SPIRE_NS=zero-trust-workload-identity-manager
 ZTVP_SPIRE_OIDC_SVC=spire-spiffe-oidc-discovery-provider
 ZTVP_REALM=zt
 
+# ztvp_default_image_tag — ZTVP mode needs the issuer that knows
+# SUBJECT_TOKEN_JWKS_CA_FILE and exact gateway IDs; until :v2 is rebuilt
+# from a commit that has them, default to the :ztvp images. An explicit
+# ZT2_IMAGE_TAG always wins.
+ztvp_default_image_tag() {
+    ZT2_IMAGE_TAG="${ZT2_IMAGE_TAG:-ztvp}"
+    export ZT2_IMAGE_TAG
+}
+
+# ztvp_users_secret_ready — the demo-user secret exists, synced from
+# Vault. Checked before Argo health: a missing Vault entry makes the
+# ExternalSecret fail, which Argo reports only as a Degraded app.
+ztvp_users_secret_ready() {
+    local ready
+    ready="$(oc get externalsecret "$ZTVP_USERS_SECRET" -n "$ZTVP_KEYCLOAK_NS" \
+        -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)"
+    if [[ "$ready" != "True" ]] || ! oc get secret "$ZTVP_USERS_SECRET" -n "$ZTVP_KEYCLOAK_NS" >/dev/null 2>&1; then
+        printf "ztvp: ExternalSecret %s/%s is not synced (Ready=%s) — add the %s entry to the pattern's secrets file and run pattern.sh make load-secrets\n" \
+            "$ZTVP_KEYCLOAK_NS" "$ZTVP_USERS_SECRET" "${ready:-missing}" "$ZTVP_USERS_SECRET" >&2
+        return 1
+    fi
+}
+
 # ztvp_derive — set ZT2_TRUST_DOMAIN, ZT2_SPIRE_ISSUER, ZT2_APPS_DOMAIN
 # and ZT2_KEYCLOAK_ISSUER from the cluster. RHBK pins its hostname to
 # the Route host, so tokens carry that issuer however they are fetched.
@@ -59,19 +82,19 @@ ztvp_precheck() {
         printf "ztvp: Keycloak CR keycloak not found in %s\n" "$ZTVP_KEYCLOAK_NS" >&2
         return 1
     }
+    ztvp_users_secret_ready || return 1
     local app
     app="$(oc get applications.argoproj.io zt-agents-identity -n vp-gitops \
         -o jsonpath='{.status.sync.status}/{.status.health.status}' 2>/dev/null || true)"
-    if [[ "$app" != "Synced/Healthy" ]]; then
-        printf "ztvp: Argo app zt-agents-identity is '%s', want Synced/Healthy (enable it in the pattern's values-hub.yaml)\n" \
-            "${app:-missing}" >&2
+    if [[ -z "$app" || "$app" == "/" ]]; then
+        printf "ztvp: Argo app zt-agents-identity not found (enable it in the pattern's values-hub.yaml)\n" >&2
         return 1
     fi
-    oc get secret "$ZTVP_USERS_SECRET" -n "$ZTVP_KEYCLOAK_NS" >/dev/null 2>&1 || {
-        printf "ztvp: secret %s/%s missing — load the zt-agents-users secret into Vault (pattern.sh make load-secrets)\n" \
-            "$ZTVP_KEYCLOAK_NS" "$ZTVP_USERS_SECRET" >&2
+    if [[ "$app" != "Synced/Healthy" ]]; then
+        printf "ztvp: Argo app zt-agents-identity is '%s', want Synced/Healthy (oc describe applications.argoproj.io zt-agents-identity -n vp-gitops)\n" \
+            "$app" >&2
         return 1
-    }
+    fi
 }
 
 # ztvp_probe_reachability — the issuer in zt-demo must reach Keycloak

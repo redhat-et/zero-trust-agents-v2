@@ -376,8 +376,9 @@ deploy/openshift/keycloak/verify-spiffe-auth.sh
 Setup fails early, naming what is missing, if the app or the secret is
 absent or if `zt-demo` cannot reach Keycloak or SPIRE's discovery service.
 It records ZTVP mode in the state file, so the scenarios and the verify
-scripts pick it up without flags. To run images built from a branch, set
-`ZT2_IMAGE_TAG` (for example `ZT2_IMAGE_TAG=ztvp`).
+scripts pick it up without flags. In ZTVP mode setup deploys the `:ztvp`
+images by default, because the published `:v2` issuer predates ZTVP
+support; set `ZT2_IMAGE_TAG` to override.
 
 `verify-keycloak.sh` prints a `WARN` instead of failing when the RHBK JVM
 runs without the CVE-2026-114938 mitigation. The Keycloak CR belongs to the
@@ -388,7 +389,8 @@ delete realm `zt` in the Keycloak admin console, then delete the
 `zt-realm-import` KeycloakRealmImport in `keycloak-system` and let Argo
 recreate it.
 
-`teardown.sh` in ZTVP mode removes only what the driver created. It never
+`teardown.sh` detects a ZTVP hub from the cluster and then removes only
+what the driver created. It never
 touches SPIRE, the ClusterSPIFFEID CRD or Keycloak, even with `--all`.
 Preview it with `teardown.sh --all --dry-run`.
 

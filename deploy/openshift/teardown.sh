@@ -32,6 +32,12 @@ if [[ -f "$STATE_DIR/openshift.env" ]]; then
     source "$STATE_DIR/openshift.env"
 fi
 ZTVP="${ZTVP:-${ZT2_ZTVP:-0}}"
+# The cluster is the authority, not the state file (it may be missing or
+# from another run): ZTWIM present means SPIRE belongs to the pattern.
+if [[ "$ZTVP" != "1" ]] && oc get zerotrustworkloadidentitymanager cluster >/dev/null 2>&1; then
+    echo "ZTVP hub detected (ZTWIM present): SPIRE will not be touched"
+    ZTVP=1
+fi
 # run CMD... — execute a destructive command, or print it under --dry-run.
 run() {
     if [[ "$DRY_RUN" == "1" ]]; then
