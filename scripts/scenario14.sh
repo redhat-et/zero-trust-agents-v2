@@ -17,7 +17,7 @@ register_sandbox "$C_ID" >/dev/null
     --authorization-mode bearer-passthrough >/dev/null
 
 write_agent_config "$ROOT/agents/hr-analyst" "$STATE_DIR/a2a/c" \
-    "spiffe://openshell.local/openshell/sandbox/not-the-replay-caller"
+    "$(sandbox_spiffe_id not-the-replay-caller)"
 sandbox_upload hr-analyst "$STATE_DIR/a2a/c/agent" "$WORKSPACE_DIR" >/dev/null
 start_tarvik_serve hr-analyst
 

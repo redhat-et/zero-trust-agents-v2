@@ -43,7 +43,7 @@ INTERMEDIATE="$(curl -fsS -X POST "$ISSUER_LOCAL/token" \
     -d "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
     -d "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-spiffe" \
     -d "client_assertion=$GW_SVID" -d "subject_token=$SUBJECT_TOKEN" \
-    -d "audience=spiffe://openshell.local/openshell/sandbox/$ID" |
+    -d "audience=$(sandbox_spiffe_id "$ID")" |
     python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"
 
 printf "\nIntermediate token (issuer-side replay, not the sandbox's):\n"

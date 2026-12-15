@@ -17,7 +17,7 @@ register_sandbox "$B_ID" >/dev/null
 # The caller allowlist never runs without a token, so the allowlist value
 # is irrelevant here; keep it a prefix rather than inventing an SVID.
 write_agent_config "$ROOT/agents/engineering-analyst" "$STATE_DIR/a2a/b" \
-    "spiffe://openshell.local/openshell/sandbox/this-call-has-no-token"
+    "$(sandbox_spiffe_id this-call-has-no-token)"
 sandbox_upload eng-analyst "$STATE_DIR/a2a/b/agent" "$WORKSPACE_DIR" >/dev/null
 start_tarvik_serve eng-analyst
 

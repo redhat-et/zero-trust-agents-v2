@@ -164,7 +164,7 @@ register_sandbox() {
     local id="$1"
     for _ in $(seq 1 20); do
         if [[ -n "$(fetch_supervisor_svid "$id" 2>/dev/null || true)" ]]; then
-            echo "SPIFFE ID        : spiffe://openshell.local/openshell/sandbox/$id (attested)"
+            echo "SPIFFE ID        : $(sandbox_spiffe_id "$id") (attested)"
             return 0
         fi
         sleep 3
@@ -217,7 +217,7 @@ svid_helper() {
 fetch_supervisor_svid() {
     local token
     token="$(svid_helper "zt2-svid-$1" \
-        "spiffe://openshell.local/openshell/sandbox/$1" \
+        "$(sandbox_spiffe_id "$1")" \
         "openshell.ai/sandbox-id=$1" |
         awk '/^\t/ {print $1; exit}')" || return 1
     [[ -n "$token" ]] || return 1
@@ -262,7 +262,7 @@ fetch_gateway_svid() {
 fetch_rogue_svid() {
     local out token
     out="$(svid_helper "zt2-svid-rogue" \
-        "spiffe://openshell.local/rogue/workload/1" \
+        "spiffe://${ZT2_TRUST_DOMAIN}/rogue/workload/1" \
         "zt2.rogue=true")" || true
     if [[ -z "$out" ]]; then
         printf "fetch_rogue_svid: indeterminate (no helper output)\n" >&2

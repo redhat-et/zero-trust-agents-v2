@@ -24,7 +24,7 @@ REALM="${ZT2_KEYCLOAK_REALM:-zt}"
 LOCAL_PORT="${ZT2_KEYCLOAK_VERIFY_PORT:-19182}"
 SVID_AUDIENCE="${ZT2_SVID_AUDIENCE:-http://keycloak.${NAMESPACE}.svc:8080/realms/${REALM}}"
 TOKEN_URL="http://127.0.0.1:${LOCAL_PORT}/realms/${REALM}/protocol/openid-connect/token"
-GATEWAY_SPIFFE_ID="spiffe://openshell.local/ns/openshell/sa/openshell"
+GATEWAY_SPIFFE_ID="spiffe://${ZT2_TRUST_DOMAIN:-openshell.local}/ns/openshell/sa/openshell"
 
 fail() {
     printf 'FAIL: %s\n' "$*" >&2

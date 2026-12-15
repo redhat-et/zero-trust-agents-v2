@@ -22,12 +22,16 @@ if [[ ! -f "$DRIVER_FILE" ]]; then
 fi
 # shellcheck source=drivers/lib-podman.sh
 source "$DRIVER_FILE"
+# SPIFFE trust domain: openshell.local on Podman and the standalone
+# OpenShift driver; on a ZTVP hub, setup.sh --ztvp records the
+# cluster's trust domain in the state file the driver sourced above.
+: "${ZT2_TRUST_DOMAIN:=openshell.local}"
 
 # sandbox_spiffe_id ID — the SPIFFE ID of sandbox ID, identical across
 # drivers (the trust domain and sandbox path are deployment-wide
 # constants, not per-driver).
 sandbox_spiffe_id() {
-    echo "spiffe://openshell.local/openshell/sandbox/$1"
+    echo "spiffe://${ZT2_TRUST_DOMAIN}/openshell/sandbox/$1"
 }
 
 # mint_subject_token USER — obtain a user subject token from the
