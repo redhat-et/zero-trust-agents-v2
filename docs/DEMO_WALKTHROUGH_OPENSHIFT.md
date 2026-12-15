@@ -343,6 +343,55 @@ Two behaviours differ from Podman and are expected, not failures:
 - Scenario 6 would silently reach a running Podman demo if the two drivers
   shared host ports; the `191xx` block exists to prevent that.
 
+## Running on a ZTVP hub
+
+The driver can run on a hub built by the
+[Zero Trust Validated Pattern](https://github.com/validatedpatterns/layered-zero-trust)
+(ZTVP). It then uses the pattern's SPIRE and Keycloak instead of installing
+its own.
+
+| | Standalone | ZTVP hub |
+| --- | --- | --- |
+| SPIRE | Helm chart, trust domain `openshell.local` | ZTWIM operator, trust domain `apps.<cluster domain>` |
+| Keycloak | Upstream image in `zt-demo`, HTTP | RHBK in `keycloak-system`, HTTPS with a service-CA certificate |
+| Realm `zt` | Imported by `setup-keycloak.sh` | Imported by the pattern's `zt-agents-identity` chart |
+| Demo passwords | Same as the username | Generated in Vault, synced by External Secrets |
+| Gateway identity | Path prefix `ns/openshell/sa/` | Exact ID `ns/openshell/sa/openshell` |
+
+Prerequisites on the pattern side:
+
+1. The `zt-agents-identity` application is enabled in `values-hub.yaml`
+   and Argo shows it Synced/Healthy.
+2. The `zt-agents-users` secret is in the pattern's secrets file and
+   loaded with `./pattern.sh make load-secrets`.
+
+Then run setup with `--ztvp`:
+
+```sh
+deploy/openshift/setup.sh --ztvp
+deploy/openshift/keycloak/verify-keycloak.sh
+deploy/openshift/keycloak/verify-spiffe-auth.sh
+```
+
+Setup fails early, naming what is missing, if the app or the secret is
+absent or if `zt-demo` cannot reach Keycloak or SPIRE's discovery service.
+It records ZTVP mode in the state file, so the scenarios and the verify
+scripts pick it up without flags. To run images built from a branch, set
+`ZT2_IMAGE_TAG` (for example `ZT2_IMAGE_TAG=ztvp`).
+
+`verify-keycloak.sh` prints a `WARN` instead of failing when the RHBK JVM
+runs without the CVE-2026-114938 mitigation. The Keycloak CR belongs to the
+pattern, so the flag has to be set there.
+
+Keycloak imports a realm only once. To apply a changed realm definition,
+delete realm `zt` in the Keycloak admin console, then delete the
+`zt-realm-import` KeycloakRealmImport in `keycloak-system` and let Argo
+recreate it.
+
+`teardown.sh` in ZTVP mode removes only what the driver created. It never
+touches SPIRE, the ClusterSPIFFEID CRD or Keycloak, even with `--all`.
+Preview it with `teardown.sh --all --dry-run`.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
