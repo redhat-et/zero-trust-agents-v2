@@ -38,6 +38,17 @@ state_set() {
     mv "$STATE_FILE.tmp" "$STATE_FILE"
 }
 
+# state_unset NAME... — drop keys from the state file (e.g. ZTVP-only
+# keys after a standalone re-run).
+state_unset() {
+    [[ -f "$STATE_FILE" ]] || return 0
+    local k
+    for k in "$@"; do
+        { grep -v "^export $k=" "$STATE_FILE" || true; } >"$STATE_FILE.tmp"
+        mv "$STATE_FILE.tmp" "$STATE_FILE"
+    done
+}
+
 # profile_dept PROFILE — the department endpoint a profile targets
 # (mirrors profile_dept in the Stage 1 setup: alice-hr targets the
 # engineering service with an hr capability — the denial scenario).

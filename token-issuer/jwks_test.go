@@ -399,3 +399,60 @@ func selfSignedCertDER(t *testing.T) []byte {
 	}
 	return der
 }
+
+// TestNewCAClientTrustsFile — the CA-file client shared by the SPIRE
+// and subject-token JWKS fetches trusts exactly the given bundle.
+func TestNewCAClientTrustsFile(t *testing.T) {
+	ts, _ := jwksTLSServer(t)
+	client, err := newCAClient(caFile(t, ts), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Get(ts.URL)
+	if err != nil {
+		t.Fatalf("want TLS trusted via CA file, got %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+}
+
+func TestNewCAClientMissingFile(t *testing.T) {
+	_, err := newCAClient("/nonexistent/ca.crt", 100*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "/nonexistent/ca.crt") {
+		t.Fatalf("want error naming the path, got %v", err)
+	}
+}
+
+// An expected ID with no trailing slash is an exact SPIFFE ID, not a
+// path prefix: ZTVP's fallback identity hands ns/openshell/sa/<any SA>
+// to the gateway namespace, so a look-alike SA must not pass.
+const exactGatewayID = "spiffe://td.example/ns/openshell/sa/openshell"
+
+func TestVerifySVIDExactIDAccepts(t *testing.T) {
+	ts, ecKey, _ := jwksServer(t)
+	v := newVerifier(t, ts.URL)
+	svid := signES256SVID(t, ecKey, "ec-1", validSVIDClaims(exactGatewayID))
+	if _, err := v.VerifySVID(svid, exactGatewayID); err != nil {
+		t.Fatalf("want exact ID accepted, got %v", err)
+	}
+}
+
+func TestVerifySVIDExactIDRejectsLookalike(t *testing.T) {
+	ts, ecKey, _ := jwksServer(t)
+	v := newVerifier(t, ts.URL)
+	svid := signES256SVID(t, ecKey, "ec-1", validSVIDClaims(exactGatewayID+"2"))
+	if _, err := v.VerifySVID(svid, exactGatewayID); err == nil {
+		t.Fatal("want look-alike SA rejected by the exact gateway ID")
+	}
+}
+
+func TestVerifySVIDPathPrefixUnchanged(t *testing.T) {
+	ts, ecKey, _ := jwksServer(t)
+	v := newVerifier(t, ts.URL)
+	svid := signES256SVID(t, ecKey, "ec-1", validSVIDClaims(gatewayPrefix+"abc"))
+	if _, err := v.VerifySVID(svid, gatewayPrefix); err != nil {
+		t.Fatalf("want path prefix still matching, got %v", err)
+	}
+}

@@ -41,8 +41,10 @@ var DepartmentAudiences = map[string]bool{
 }
 
 type Config struct {
-	Users               []User
-	Agents              []Agent
+	Users  []User
+	Agents []Agent
+	// GatewayPrefix and SupervisorPrefix: a value ending in "/" is a
+	// SPIFFE path prefix; any other value must equal the SVID's sub.
 	GatewayPrefix       string
 	SupervisorPrefix    string
 	SPIREIssuer         string
@@ -53,6 +55,9 @@ type Config struct {
 	SigningKeyFile      string
 	SubjectTokenIssuer  string
 	SubjectTokenJWKSURL string
+	// SubjectTokenJWKSCAFile, when set, is the only CA trusted for the
+	// subject-token JWKS fetch (the OpenShift service CA on a ZTVP hub).
+	SubjectTokenJWKSCAFile string
 }
 
 // envOr returns the environment value for key, or def when it is unset
@@ -83,18 +88,19 @@ func Load(path string) (*Config, error) {
 	}
 	spireIssuer := envOr("SPIRE_ISSUER", "http://spire-oidc:8080")
 	return &Config{
-		Users:               uf.Users,
-		Agents:              agents,
-		GatewayPrefix:       envOr("GATEWAY_TRUST_DOMAIN_PREFIX", "spiffe://openshell.local/openshell/gateway/"),
-		SupervisorPrefix:    envOr("SUPERVISOR_TRUST_DOMAIN_PREFIX", "spiffe://openshell.local/openshell/sandbox/"),
-		SPIREIssuer:         spireIssuer,
-		JWKSURI:             envOr("SPIRE_JWKS_URI", spireIssuer+"/keys"),
-		SVIDAudience:        envOr("JWT_SVID_AUDIENCE", "http://token-issuer.zt-demo.svc"),
-		TokenIssuer:         envOr("ACCESS_TOKEN_ISSUER", "http://token-issuer.zt-demo.svc"),
-		ListenAddr:          envOr("PORT", ":8080"),
-		SigningKeyFile:      envOr("ACCESS_TOKEN_SIGNING_KEY_FILE", "/etc/zt2/access-token-signing-key.pem"),
-		SubjectTokenIssuer:  envOr("SUBJECT_TOKEN_ISSUER", ""),
-		SubjectTokenJWKSURL: envOr("SUBJECT_TOKEN_JWKS_URL", ""),
+		Users:                  uf.Users,
+		Agents:                 agents,
+		GatewayPrefix:          envOr("GATEWAY_TRUST_DOMAIN_PREFIX", "spiffe://openshell.local/openshell/gateway/"),
+		SupervisorPrefix:       envOr("SUPERVISOR_TRUST_DOMAIN_PREFIX", "spiffe://openshell.local/openshell/sandbox/"),
+		SPIREIssuer:            spireIssuer,
+		JWKSURI:                envOr("SPIRE_JWKS_URI", spireIssuer+"/keys"),
+		SVIDAudience:           envOr("JWT_SVID_AUDIENCE", "http://token-issuer.zt-demo.svc"),
+		TokenIssuer:            envOr("ACCESS_TOKEN_ISSUER", "http://token-issuer.zt-demo.svc"),
+		ListenAddr:             envOr("PORT", ":8080"),
+		SigningKeyFile:         envOr("ACCESS_TOKEN_SIGNING_KEY_FILE", "/etc/zt2/access-token-signing-key.pem"),
+		SubjectTokenIssuer:     envOr("SUBJECT_TOKEN_ISSUER", ""),
+		SubjectTokenJWKSURL:    envOr("SUBJECT_TOKEN_JWKS_URL", ""),
+		SubjectTokenJWKSCAFile: envOr("SUBJECT_TOKEN_JWKS_CA_FILE", ""),
 	}, nil
 }
 

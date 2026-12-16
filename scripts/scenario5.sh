@@ -7,7 +7,7 @@
 #
 # SPIRE will not issue an SVID outside its own trust domain, so "rogue"
 # means a non-registered path INSIDE the trust domain:
-# spiffe://openshell.local/rogue/workload/1, registered against a
+# spiffe://<trust domain>/rogue/workload/1, registered against a
 # dedicated container label.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -39,13 +39,13 @@ STATUS="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$ISSUER_LOCAL/token" \
     -d "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-spiffe" \
     -d "client_assertion=$ROGUE_SVID" \
     -d "subject_token=$SUBJECT_TOKEN" \
-    -d "audience=spiffe://openshell.local/openshell/sandbox/whatever")"
+    -d "audience=$(sandbox_spiffe_id whatever)")"
 BODY="$(curl -s -X POST "$ISSUER_LOCAL/token" \
     -d "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
     -d "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-spiffe" \
     -d "client_assertion=$ROGUE_SVID" \
     -d "subject_token=$SUBJECT_TOKEN" \
-    -d "audience=spiffe://openshell.local/openshell/sandbox/whatever")"
+    -d "audience=$(sandbox_spiffe_id whatever)")"
 
 if [[ "$STATUS" == "401" && "$BODY" == *"invalid_client_assertion"* ]]; then
     pass "issuer rejected the rogue SVID with 401 invalid_client_assertion — nothing minted"

@@ -17,15 +17,47 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 # shellcheck source=deploy/openshift/lib.sh
 source "$ROOT/deploy/openshift/lib.sh"
 
-NAMESPACE="${ZT2_KEYCLOAK_NAMESPACE:-zt-demo}"
-REALM="${ZT2_KEYCLOAK_REALM:-zt}"
+# setup.sh --ztvp records ZT2_ZTVP and the Keycloak trust settings in
+# the state file; on a ZTVP hub Keycloak is RHBK (operator-owned) in
+# keycloak-system and serves HTTPS with a service-CA certificate.
+STATE_FILE="${STATE_DIR:-$ROOT/.zt2-state}/openshift.env"
+# shellcheck disable=SC1090
+[[ -f "$STATE_FILE" ]] && source "$STATE_FILE"
+ZTVP="${ZT2_ZTVP:-0}"
+if [[ "$ZTVP" == "1" ]]; then
+    # shellcheck source=deploy/openshift/ztvp.sh
+    source "$ROOT/deploy/openshift/ztvp.sh"
+    NAMESPACE="$ZTVP_KEYCLOAK_NS"
+    REALM="$ZTVP_REALM"
+    WORKLOAD=statefulset/keycloak
+    SVC="$ZTVP_KEYCLOAK_SVC"
+    SVC_PORT=8443
+else
+    NAMESPACE="${ZT2_KEYCLOAK_NAMESPACE:-zt-demo}"
+    REALM="${ZT2_KEYCLOAK_REALM:-zt}"
+    WORKLOAD=deployment/keycloak
+    SVC=keycloak
+    SVC_PORT=8080
+fi
 # A temporary forward of its own: not 18081 (the Podman demo's SPIRE
 # OIDC port) and not setup.sh's persistent forward
 # (ZT2_KEYCLOAK_LOCAL_PORT, 18082), so it binds with either one up.
 LOCAL_PORT="${ZT2_KEYCLOAK_VERIFY_PORT:-19182}"
 EXPECTED_ISSUER="${ZT2_KEYCLOAK_ISSUER:-http://keycloak.${NAMESPACE}.svc:8080/realms/${REALM}}"
-TOKEN_URL="http://127.0.0.1:${LOCAL_PORT}/realms/${REALM}/protocol/openid-connect/token"
-DISCOVERY_URL="http://127.0.0.1:${LOCAL_PORT}/realms/${REALM}/.well-known/openid-configuration"
+if [[ "$ZTVP" == "1" ]]; then
+    # Verified TLS through the forward; the portless Host header keeps
+    # the local port out of the issuer (RHBK pins only the hostname).
+    BASE="https://${ZT2_KEYCLOAK_HOST}:${LOCAL_PORT}"
+    CURL=(curl --cacert "$ZT2_KEYCLOAK_CA" --resolve "${ZT2_KEYCLOAK_HOST}:${LOCAL_PORT}:127.0.0.1"
+        -H "Host: ${ZT2_KEYCLOAK_HOST}")
+    ALICE_PASSWORD="$(ztvp_user_password alice)"
+else
+    BASE="http://127.0.0.1:${LOCAL_PORT}"
+    CURL=(curl)
+    ALICE_PASSWORD=alice
+fi
+TOKEN_URL="${BASE}/realms/${REALM}/protocol/openid-connect/token"
+DISCOVERY_URL="${BASE}/realms/${REALM}/.well-known/openid-configuration"
 
 fail() {
     printf 'FAIL: %s\n' "$*" >&2
@@ -37,46 +69,53 @@ pass() {
 }
 
 echo "== 1/4 deployment rollout =="
-oc -n "$NAMESPACE" rollout status deployment/keycloak --timeout=300s
+oc -n "$NAMESPACE" rollout status "$WORKLOAD" --timeout=300s
 
 echo "== 2/4 CVE-2026-114938 mitigation =="
 # jcmd is authoritative; /proc/1/cmdline proves the flag reached the
 # JVM command line when jcmd is absent from the image.
-flag="$(oc -n "$NAMESPACE" exec deploy/keycloak -- sh -c \
+flag="$(oc -n "$NAMESPACE" exec "$WORKLOAD" -- sh -c \
     'jcmd 1 VM.flags -all 2>/dev/null | grep -F "UseBASE64Intrinsics" ||
      tr "\0" "\n" < /proc/1/cmdline | grep -F -- "-XX:-UseBASE64Intrinsics"' 2>/dev/null || true)"
+# On ZTVP the Keycloak CR belongs to the pattern: report, never fail.
+cve_fail() {
+    if [[ "$ZTVP" == "1" ]]; then
+        printf 'WARN: CVE-2026-114938 mitigation not set (RHBK, owned by ZTVP): %s\n' "$*" >&2
+    else
+        fail "$*"
+    fi
+}
 if [[ -z "$flag" ]]; then
-    fail "UseBASE64Intrinsics flag not found in the running JVM; CVE-2026-114938 is unmitigated"
-fi
-if [[ "$flag" =~ UseBASE64Intrinsics[[:space:]]*=[[:space:]]*false || "$flag" == *"-XX:-UseBASE64Intrinsics"* ]]; then
+    cve_fail "UseBASE64Intrinsics flag not found in the running JVM; CVE-2026-114938 is unmitigated"
+elif [[ "$flag" =~ UseBASE64Intrinsics[[:space:]]*=[[:space:]]*false || "$flag" == *"-XX:-UseBASE64Intrinsics"* ]]; then
     pass "UseBASE64Intrinsics disabled (${flag})"
 else
-    fail "UseBASE64Intrinsics is not disabled: ${flag}"
+    cve_fail "UseBASE64Intrinsics is not disabled: ${flag}"
 fi
 
 echo "== 3/4 discovery issuer =="
 pf_log="$(mktemp)"
-oc -n "$NAMESPACE" port-forward --address 127.0.0.1 svc/keycloak "${LOCAL_PORT}:8080" >"$pf_log" 2>&1 &
+oc -n "$NAMESPACE" port-forward --address 127.0.0.1 "svc/${SVC}" "${LOCAL_PORT}:${SVC_PORT}" >"$pf_log" 2>&1 &
 PF_PID=$!
 trap 'kill "$PF_PID" 2>/dev/null || true; rm -f "$pf_log"' EXIT
 await_port_forward "$PF_PID" "$pf_log" ||
-    fail "no forward to svc/keycloak on 127.0.0.1:${LOCAL_PORT} (set ZT2_KEYCLOAK_VERIFY_PORT to a free port)"
+    fail "no forward to svc/${SVC} on 127.0.0.1:${LOCAL_PORT} (set ZT2_KEYCLOAK_VERIFY_PORT to a free port)"
 for _ in $(seq 1 30); do
-    curl -fsS --max-time 2 "$DISCOVERY_URL" >/dev/null 2>&1 && break
+    "${CURL[@]}" -fsS --max-time 2 "$DISCOVERY_URL" >/dev/null 2>&1 && break
     sleep 2
 done
-issuer="$(curl -fsS --max-time 5 "$DISCOVERY_URL" |
+issuer="$("${CURL[@]}" -fsS --max-time 5 "$DISCOVERY_URL" |
     python3 -c 'import json,sys; print(json.load(sys.stdin)["issuer"])')"
 [[ "$issuer" == "$EXPECTED_ISSUER" ]] ||
     fail "issuer is '$issuer', expected '$EXPECTED_ISSUER'"
 pass "issuer is $issuer"
 
 echo "== 4/4 alice password grant =="
-token="$(curl -fsS --max-time 10 -X POST "$TOKEN_URL" \
+token="$("${CURL[@]}" -fsS --max-time 10 -X POST "$TOKEN_URL" \
     -d grant_type=password \
     -d client_id=login-alice \
     -d username=alice \
-    -d password=alice \
+    --data-urlencode "password=${ALICE_PASSWORD}" \
     -d scope=openid |
     python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"
 python3 - "$token" <<'PY'

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"strings"
@@ -51,7 +52,15 @@ func newServer(cfg *config.Config, jwks JWKSVerifier, signer *tokens.Signer) *se
 		s.byUser[u.ID] = u
 	}
 	if cfg.SubjectTokenJWKSURL != "" {
-		s.subject = tokens.NewJWKSVerifier(cfg.SubjectTokenJWKSURL)
+		if cfg.SubjectTokenJWKSCAFile != "" {
+			client, err := newCAClient(cfg.SubjectTokenJWKSCAFile, 30*time.Second)
+			if err != nil {
+				log.Fatalf("subject jwks: SUBJECT_TOKEN_JWKS_CA_FILE: %v", err)
+			}
+			s.subject = tokens.NewJWKSVerifierWithClient(cfg.SubjectTokenJWKSURL, client)
+		} else {
+			s.subject = tokens.NewJWKSVerifier(cfg.SubjectTokenJWKSURL)
+		}
 	}
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.HandleFunc("GET /.well-known/jwks.json", s.handleJWKS)

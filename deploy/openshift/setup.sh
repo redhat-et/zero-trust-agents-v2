@@ -21,8 +21,21 @@ require_cmd python3
 require_oc
 mkdir -p "$STATE_DIR"
 
+# --ztvp: run on a Zero Trust Validated Pattern hub, reusing its SPIRE
+# and Keycloak instead of installing our own (deploy/openshift/ztvp.sh).
+ZT2_ZTVP="${ZT2_ZTVP:-0}"
+for arg in "$@"; do
+    case "$arg" in
+        --ztvp) ZT2_ZTVP=1 ;;
+        *) printf "unknown argument: %s (usage: setup.sh [--ztvp])\n" "$arg" >&2; exit 2 ;;
+    esac
+done
+# shellcheck source=deploy/openshift/ztvp.sh
+source "$(dirname "${BASH_SOURCE[0]}")/ztvp.sh"
+
 ZT2_QUAY_NS="${ZT2_QUAY_NS:-panni}"
-ZT2_IMAGE_TAG="${ZT2_IMAGE_TAG:-v2}"
+# ZT2_IMAGE_TAG defaults after the mode is known: :ztvp on a ZTVP hub
+# (ztvp_default_image_tag), :v2 otherwise.
 SPIRE_CHART_VERSION="${SPIRE_CHART_VERSION:-0.29.0}"
 SPIRE_CRDS_VERSION="${SPIRE_CRDS_VERSION:-0.5.0}"
 OPENSHELL_CHART_VERSION="${OPENSHELL_CHART_VERSION:-0.1.8}"
@@ -74,7 +87,18 @@ ensure_pull_secret() {
     oc -n "$ns" secrets link default zt2-quay --for=pull >/dev/null 2>&1 || true
 }
 
+if [[ "$ZT2_ZTVP" == "1" ]]; then
+    ztvp_default_image_tag
+    ztvp_precheck
+    ztvp_derive
+    echo "ZTVP hub: trust domain $ZT2_TRUST_DOMAIN, Keycloak issuer $ZT2_KEYCLOAK_ISSUER"
+fi
+ZT2_IMAGE_TAG="${ZT2_IMAGE_TAG:-v2}"
+
 echo "== 1/8 SPIRE (hardened charts) =="
+if [[ "$ZT2_ZTVP" == "1" ]]; then
+    echo "skipped: ZTVP provides SPIRE (ZTWIM)"
+else
 helm repo add spiffe https://spiffe.github.io/helm-charts-hardened/ >/dev/null 2>&1 || true
 helm repo update spiffe >/dev/null
 # Pre-create the SPIRE namespaces with the OpenShift labels the chart's
@@ -97,6 +121,7 @@ helm upgrade --install spire-crds spiffe/spire-crds --version "$SPIRE_CRDS_VERSI
 oc wait --for=condition=Established crd/clusterspiffeids.spire.spiffe.io --timeout=120s
 helm upgrade --install spire spiffe/spire --version "$SPIRE_CHART_VERSION" \
     -n spire -f "$ROOT/deploy/openshift/spire/values.yaml" --wait
+fi
 
 echo "== 2/8 Agent Sandbox controller =="
 oc apply -f "https://github.com/kubernetes-sigs/agent-sandbox/releases/download/${AGENT_SANDBOX_VERSION}/sandbox.yaml"
@@ -163,8 +188,17 @@ echo "== 4/8 zt-demo services =="
 oc apply -f "$ROOT/deploy/openshift/zt-demo/namespace.yaml"
 # Read once here: step 5 deploys Keycloak and step 6 forwards to it, and
 # the token issuer verifies against the same namespace and realm.
-KEYCLOAK_NAMESPACE="${ZT2_KEYCLOAK_NAMESPACE:-zt-demo}"
-KEYCLOAK_REALM="${ZT2_KEYCLOAK_REALM:-zt}"
+if [[ "$ZT2_ZTVP" == "1" ]]; then
+    KEYCLOAK_NAMESPACE="$ZTVP_KEYCLOAK_NS"
+    KEYCLOAK_REALM="$ZTVP_REALM"
+    KEYCLOAK_SVC="$ZTVP_KEYCLOAK_SVC"
+    KEYCLOAK_SVC_PORT=8443
+else
+    KEYCLOAK_NAMESPACE="${ZT2_KEYCLOAK_NAMESPACE:-zt-demo}"
+    KEYCLOAK_REALM="${ZT2_KEYCLOAK_REALM:-zt}"
+    KEYCLOAK_SVC=keycloak
+    KEYCLOAK_SVC_PORT=8080
+fi
 gen_signing_key() {
     local key
     key="$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256)"
@@ -194,15 +228,46 @@ oc apply -f "$ROOT/deploy/openshift/zt-demo/token-issuer.yaml"
 # The manifest carries the zt-demo/zt defaults; re-derive them from the
 # same variables setup-keycloak.sh uses so an override moves the issuer
 # with the realm it verifies against.
-subject_issuer="http://keycloak.${KEYCLOAK_NAMESPACE}.svc:8080/realms/${KEYCLOAK_REALM}"
-oc -n zt-demo set env deployment/token-issuer \
-    SUBJECT_TOKEN_ISSUER="$subject_issuer" \
-    SUBJECT_TOKEN_JWKS_URL="${subject_issuer}/protocol/openid-connect/certs" >/dev/null
+if [[ "$ZT2_ZTVP" == "1" ]]; then
+    ztvp_probe_reachability
+    # ZTVP's SPIRE and Keycloak both serve service-CA certificates; the
+    # issuer trusts exactly that bundle for both JWKS fetches. The
+    # gateway ID is exact (no trailing slash): ZTVP's fallback identity
+    # covers every service account in the openshell namespace.
+    oc apply -f "$ROOT/deploy/openshift/zt-demo/ztvp-service-ca.yaml" >/dev/null
+    oc -n zt-demo set volume deployment/token-issuer --add --overwrite \
+        --name=zt2-service-ca --type=configmap --configmap-name=zt2-service-ca \
+        --mount-path=/etc/service-ca --read-only >/dev/null
+    oc -n zt-demo set env deployment/token-issuer \
+        SPIRE_ISSUER="$ZT2_SPIRE_ISSUER" \
+        SPIRE_JWKS_URI="https://${ZTVP_SPIRE_OIDC_SVC}.${ZTVP_SPIRE_NS}.svc/keys" \
+        SPIRE_JWKS_CA_FILE=/etc/service-ca/service-ca.crt \
+        GATEWAY_TRUST_DOMAIN_PREFIX="spiffe://${ZT2_TRUST_DOMAIN}/ns/openshell/sa/openshell" \
+        SUPERVISOR_TRUST_DOMAIN_PREFIX="spiffe://${ZT2_TRUST_DOMAIN}/openshell/sandbox/" \
+        SUBJECT_TOKEN_ISSUER="$ZT2_KEYCLOAK_ISSUER" \
+        SUBJECT_TOKEN_JWKS_URL="https://${KEYCLOAK_SVC}.${KEYCLOAK_NAMESPACE}.svc:8443/realms/${KEYCLOAK_REALM}/protocol/openid-connect/certs" \
+        SUBJECT_TOKEN_JWKS_CA_FILE=/etc/service-ca/service-ca.crt >/dev/null
+else
+    subject_issuer="http://keycloak.${KEYCLOAK_NAMESPACE}.svc:8080/realms/${KEYCLOAK_REALM}"
+    oc -n zt-demo set env deployment/token-issuer \
+        SUBJECT_TOKEN_ISSUER="$subject_issuer" \
+        SUBJECT_TOKEN_JWKS_URL="${subject_issuer}/protocol/openid-connect/certs" >/dev/null
+fi
 oc apply -f "$ROOT/deploy/openshift/zt-demo/document-services.yaml"
 oc apply -f "$ROOT/deploy/openshift/zt-demo/networkpolicy.yaml"
 # The images use the mutable :v2 tag with imagePullPolicy: Always, so
 # an unchanged manifest does not roll a rebuilt image — restart to
 # pick it up (the runbook's "rebuild then re-run setup" flow).
+# The manifests name quay.io/panni/*:v2; ZT2_QUAY_NS / ZT2_IMAGE_TAG
+# point the services at another build (e.g. a branch image) instead.
+if [[ "$ZT2_QUAY_NS/$ZT2_IMAGE_TAG" != "panni/v2" ]]; then
+    oc -n zt-demo set image deployment/token-issuer \
+        "token-issuer=quay.io/${ZT2_QUAY_NS}/zt2-token-issuer:${ZT2_IMAGE_TAG}" >/dev/null
+    for dept in engineering finance admin hr public; do
+        oc -n zt-demo set image "deployment/document-$dept" \
+            "*=quay.io/${ZT2_QUAY_NS}/zt2-document-service:${ZT2_IMAGE_TAG}" >/dev/null
+    done
+fi
 oc -n zt-demo rollout restart deployment/token-issuer >/dev/null
 for dept in engineering finance admin hr public; do
     oc -n zt-demo rollout restart "deployment/document-$dept" >/dev/null
@@ -213,7 +278,11 @@ for dept in engineering finance admin hr public; do
 done
 
 echo "== 5/8 Keycloak (identity plane) =="
-"$ROOT/deploy/openshift/keycloak/setup-keycloak.sh" --with-spiffe
+if [[ "$ZT2_ZTVP" == "1" ]]; then
+    echo "skipped: ZTVP provides Keycloak (RHBK, realm $KEYCLOAK_REALM from zt-agents-identity)"
+else
+    "$ROOT/deploy/openshift/keycloak/setup-keycloak.sh" --with-spiffe
+fi
 
 echo "== 6/8 Keycloak token-acquisition forward =="
 # Laptop-side token acquisition: the realm issuer is the in-cluster
@@ -224,7 +293,7 @@ KEYCLOAK_PORT="${ZT2_KEYCLOAK_LOCAL_PORT:-18082}"
 # mistake it for the retired subject-token minter.
 [[ -f "$STATE_DIR/keycloak-forward.pid" ]] && kill_pidfile "$STATE_DIR/keycloak-forward.pid"
 [[ -f "$STATE_DIR/openshift-forward.pid" ]] && kill_pidfile "$STATE_DIR/openshift-forward.pid"
-nohup oc -n "$KEYCLOAK_NAMESPACE" port-forward --address 127.0.0.1 svc/keycloak "${KEYCLOAK_PORT}:8080" >"$STATE_DIR/keycloak-forward.log" 2>&1 &
+nohup oc -n "$KEYCLOAK_NAMESPACE" port-forward --address 127.0.0.1 "svc/${KEYCLOAK_SVC}" "${KEYCLOAK_PORT}:${KEYCLOAK_SVC_PORT}" >"$STATE_DIR/keycloak-forward.log" 2>&1 &
 FORWARD_PID=$!
 echo "$FORWARD_PID" >"$STATE_DIR/keycloak-forward.pid"
 trap 'kill "$FORWARD_PID" 2>/dev/null || true' EXIT
@@ -233,16 +302,35 @@ if ! await_port_forward "$FORWARD_PID" "$STATE_DIR/keycloak-forward.log"; then
         "$KEYCLOAK_PORT" >&2
     exit 1
 fi
+# Laptop-side Keycloak calls: plain HTTP on loopback for the standalone
+# driver; on ZTVP, HTTPS verified against the service CA, with the
+# service hostname pinned to the loopback forward.
+if [[ "$ZT2_ZTVP" == "1" ]]; then
+    KEYCLOAK_HOST="${KEYCLOAK_SVC}.${KEYCLOAK_NAMESPACE}.svc"
+    KEYCLOAK_CA="$STATE_DIR/service-ca.crt"
+    oc get configmap openshift-service-ca.crt -n zt-demo \
+        -o jsonpath='{.data.service-ca\.crt}' >"$KEYCLOAK_CA"
+    KEYCLOAK_LOCAL_URL="https://${KEYCLOAK_HOST}:${KEYCLOAK_PORT}"
+    # The portless Host header keeps the forward's local port out of
+    # the token issuer (RHBK pins only the hostname, not the port).
+    KC_CURL=(curl --cacert "$KEYCLOAK_CA" --resolve "${KEYCLOAK_HOST}:${KEYCLOAK_PORT}:127.0.0.1"
+        -H "Host: ${KEYCLOAK_HOST}")
+    ALICE_PASSWORD="$(ztvp_user_password alice)"
+else
+    KEYCLOAK_LOCAL_URL="http://127.0.0.1:${KEYCLOAK_PORT}"
+    KC_CURL=(curl)
+    ALICE_PASSWORD=alice
+fi
 ready=0
 for _ in $(seq 1 20); do
-    if curl -fsS --max-time 2 "http://127.0.0.1:${KEYCLOAK_PORT}/realms/${KEYCLOAK_REALM}" >/dev/null 2>&1; then
+    if "${KC_CURL[@]}" -fsS --max-time 2 "${KEYCLOAK_LOCAL_URL}/realms/${KEYCLOAK_REALM}" >/dev/null 2>&1; then
         ready=1
         break
     fi
     sleep 2
 done
 if [[ "$ready" != "1" ]]; then
-    printf "Keycloak did not become ready at http://127.0.0.1:%s\n" "$KEYCLOAK_PORT" >&2
+    printf "Keycloak did not become ready at %s\n" "$KEYCLOAK_LOCAL_URL" >&2
     exit 1
 fi
 
@@ -321,10 +409,10 @@ for profile in "${PROFILES[@]}"; do
 done
 
 echo "== 8/8 smoke test =="
-SUBJECT_TOKEN="$(curl -fsS -X POST \
-    "http://127.0.0.1:${KEYCLOAK_PORT}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/token" \
+SUBJECT_TOKEN="$("${KC_CURL[@]}" -fsS -X POST \
+    "${KEYCLOAK_LOCAL_URL}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/token" \
     -d grant_type=password -d client_id=login-alice \
-    -d username=alice -d password=alice -d scope=openid |
+    -d username=alice --data-urlencode "password=${ALICE_PASSWORD}" -d scope=openid |
     python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"
 echo "subject token minted for alice: ${SUBJECT_TOKEN:0:30}..."
 "${OS[@]}" provider create --name alice-eng --type zt2-alice-engineering-v2 \
@@ -332,8 +420,18 @@ echo "subject token minted for alice: ${SUBJECT_TOKEN:0:30}..."
 
 state_set ZT2_DRIVER openshift
 state_set ZT2_GATEWAY_ROUTE "$ROUTE_HOST"
-state_set ZT2_KEYCLOAK_LOCAL_URL "http://127.0.0.1:${KEYCLOAK_PORT}"
+state_set ZT2_KEYCLOAK_LOCAL_URL "$KEYCLOAK_LOCAL_URL"
 state_set ZT2_KEYCLOAK_REALM "$KEYCLOAK_REALM"
+state_set ZT2_ZTVP "$ZT2_ZTVP"
+if [[ "$ZT2_ZTVP" == "1" ]]; then
+    state_set ZT2_TRUST_DOMAIN "$ZT2_TRUST_DOMAIN"
+    state_set ZT2_KEYCLOAK_ISSUER "$ZT2_KEYCLOAK_ISSUER"
+    state_set ZT2_KEYCLOAK_CA "$KEYCLOAK_CA"
+    state_set ZT2_KEYCLOAK_HOST "$KEYCLOAK_HOST"
+    state_set ZT2_KEYCLOAK_PASSWORD_SECRET "${ZTVP_KEYCLOAK_NS}/${ZTVP_USERS_SECRET}"
+else
+    state_unset ZT2_TRUST_DOMAIN ZT2_KEYCLOAK_ISSUER ZT2_KEYCLOAK_CA ZT2_KEYCLOAK_HOST ZT2_KEYCLOAK_PASSWORD_SECRET
+fi
 state_set ZT2_STATE_DIR "$STATE_DIR"
 
 # The port-forward must outlive this script; disarm the EXIT trap.
@@ -345,7 +443,7 @@ OpenShift demo environment ready.
   gateway:        https://$ROUTE_HOST (name zt2, registered)
   token issuer:   http://token-issuer.zt-demo.svc:8080 (in-cluster)
   doc services:   document-{engineering,finance,admin,hr,public}.zt-demo.svc:8080
-  keycloak local: http://127.0.0.1:${KEYCLOAK_PORT} (pid $FORWARD_PID)
+  keycloak local: ${KEYCLOAK_LOCAL_URL} (pid $FORWARD_PID)
   state:          $STATE_DIR/openshift.env
 
 Run scenarios: for s in {1..6}; do ZT2_DRIVER=openshift scripts/scenario\$s.sh; done
