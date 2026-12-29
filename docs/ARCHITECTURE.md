@@ -167,12 +167,16 @@ agent never sees the user's token, the base token or the final token.
 The issuer reads `USERS_FILE` and `DELEGATIONS_FILE` again after a change,
 so a removed right counts at the next request. Mount the folder and not
 the single files: Git replaces files, and a container keeps seeing the
-old one. If a file becomes invalid or disappears, the last valid rights
-stay, and each request logs an error. So to remove the last agent, write
-`delegations: []` instead of deleting the file.
+old one. If a file becomes invalid or disappears, its last valid content
+stays, and each request logs an error. All later changes in that file wait
+until it is repaired. To remove the last agent, write `delegations: []`
+instead of deleting the file.
 
 New services are entries in `AGENTS_FILE`, for example `audience: s3`
-with `scopes: [s3]`.
+with `scopes: [s3]`. The issuer reads this file only at startup.
+
+With `DELEGATIONS_FILE`, the open endpoint for demo user tokens is off.
+Don't set `DEMO_LISTEN_ADDR` here, because that turns it on.
 
 What this mode doesn't give you, compared with OpenShell:
 

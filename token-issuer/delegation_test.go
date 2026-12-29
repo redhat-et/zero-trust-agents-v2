@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -240,6 +241,9 @@ func TestAgentExchange_Intersection(t *testing.T) {
 		{"carol-finance", "finance", "finance", ""},
 		{"mallory-finance", "finance", "finance", ""}, // not in the users file
 		{"alice-finance", "hr-analyst", "finance", ""},
+		{"alice-finance", "public", "finance", "finance"},
+		{"carol-finance", "public", "finance", ""},
+		{"carol-finance", "public", "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.agent+" "+tt.audience+" "+tt.requested, func(t *testing.T) {
@@ -304,6 +308,11 @@ func TestTokenUse_NoMixing(t *testing.T) {
 		"user":         subjectToken(t, "alice"),
 		"intermediate": intermediateToken(t, "alice", supervisorSVIDID),
 		"final":        body["access_token"].(string),
+		// These differ from a base token only in demo_token_use.
+		"final for the proxy": sign(t, tokens.Claims{"sub": "alice", "azp": aliceAgent, "aud": []string{"praxis"},
+			"demo_token_use": tokens.UseFinal, "exp": time.Now().Unix() + 60}),
+		"user token for the proxy": sign(t, tokens.Claims{"sub": "alice", "azp": aliceAgent, "aud": []string{"praxis"},
+			"demo_token_use": tokens.UseUserSubject, "exp": time.Now().Unix() + 60}),
 	} {
 		t.Run(name+" token here", func(t *testing.T) {
 			status, body, _ := s.post(t, proxySecret, exchangeForm(tok, "finance", "finance"))
@@ -350,5 +359,42 @@ func TestAgentExchange_LogHasNoSecrets(t *testing.T) {
 		if strings.Contains(log.String(), secret) {
 			t.Errorf("%q is in the log", secret)
 		}
+	}
+}
+
+func TestAgentExchange_WrongClientID(t *testing.T) {
+	s := newDelegationServer(t)
+	form := exchangeForm(s.base(t, "alice-finance"), "finance", "finance")
+	req, err := http.NewRequest(http.MethodPost, s.URL+"/token", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.SetBasicAuth("other", proxySecret)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("status %d, want 401", resp.StatusCode)
+	}
+}
+
+// Requests without a login must not fill the log.
+func TestAgentBase_LargeRequest(t *testing.T) {
+	s := newDelegationServer(t)
+	form := baseForm("alice-finance")
+	form.Set("client_assertion", strings.Repeat("x", 1<<20))
+	status, body, _ := s.post(t, "", form)
+	wantError(t, status, body, http.StatusBadRequest, "invalid_request")
+}
+
+func TestShorten(t *testing.T) {
+	if got := shorten(errors.New(strings.Repeat("ä", 1000))); len(got) > 410 || !strings.HasSuffix(got, "...") {
+		t.Errorf("%d bytes: %s", len(got), got)
+	}
+	if got := shorten(errors.New("short")); got != "short" {
+		t.Errorf("got %q", got)
 	}
 }

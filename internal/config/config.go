@@ -75,9 +75,13 @@ func envOr(key, def string) string {
 // presence is validated by the issuer when it loads the file, not here:
 // verifiers of this package never hold it.
 func Load(path string) (*Config, error) {
-	users, err := LoadUsers(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read users file: %w", err)
+	}
+	var uf usersFile
+	if err := yaml.Unmarshal(data, &uf); err != nil {
+		return nil, fmt.Errorf("parse users file: %w", err)
 	}
 	agents, err := loadAgents(envOr("AGENTS_FILE", "config/agents.yaml"))
 	if err != nil {
@@ -85,7 +89,7 @@ func Load(path string) (*Config, error) {
 	}
 	spireIssuer := envOr("SPIRE_ISSUER", "http://spire-oidc:8080")
 	cfg := &Config{
-		Users:               users,
+		Users:               uf.Users,
 		Agents:              agents,
 		GatewayPrefix:       envOr("GATEWAY_TRUST_DOMAIN_PREFIX", "spiffe://openshell.local/openshell/gateway/"),
 		SupervisorPrefix:    envOr("SUPERVISOR_TRUST_DOMAIN_PREFIX", "spiffe://openshell.local/openshell/sandbox/"),
@@ -107,19 +111,6 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	return cfg, nil
-}
-
-// LoadUsers reads the users and their groups from the YAML file at path.
-func LoadUsers(path string) ([]User, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("read users file: %w", err)
-	}
-	var uf usersFile
-	if err := yaml.Unmarshal(data, &uf); err != nil {
-		return nil, fmt.Errorf("parse users file: %w", err)
-	}
-	return uf.Users, nil
 }
 
 // loadAgents reads agent audiences from path and rejects the configs

@@ -18,6 +18,8 @@ const (
 	clientCredentialsGrantType = "client_credentials"
 	accessTokenType            = "urn:ietf:params:oauth:token-type:access_token"
 	agentBaseTTL               = 60 // the proxy uses the base token at once
+	maxTokenRequest            = 64 << 10
+	maxLoggedError             = 200
 )
 
 // refuse logs the reason, but the client gets only the OAuth error code.
@@ -27,6 +29,15 @@ func refuse(w http.ResponseWriter, status int, code, reason string, attrs ...any
 		w.Header().Set("WWW-Authenticate", `Basic realm="token-issuer"`)
 	}
 	writeJSON(w, status, map[string]string{"error": code})
+}
+
+// shorten limits an error with text from a request, so nobody can fill the log.
+func shorten(err error) string {
+	text := []rune(err.Error())
+	if len(text) <= maxLoggedError {
+		return string(text)
+	}
+	return string(text[:maxLoggedError]) + "..."
 }
 
 func (s *server) isProxy(r *http.Request) bool {
@@ -48,7 +59,7 @@ func (s *server) agentBaseToken(w http.ResponseWriter, r *http.Request) {
 	// ID, so a similar name never matches.
 	svid, err := s.jwks.VerifySVID(r.Form.Get("client_assertion"), "spiffe://")
 	if err != nil {
-		refuse(w, http.StatusUnauthorized, "invalid_client", "SPIFFE token is not valid", "err", err)
+		refuse(w, http.StatusUnauthorized, "invalid_client", "SPIFFE token is not valid", "err", shorten(err))
 		return
 	}
 	agent := svid.String("sub")
@@ -75,7 +86,7 @@ func (s *server) agentExchange(w http.ResponseWriter, r *http.Request) {
 	}
 	base, err := s.signer.Verify(r.Form.Get("subject_token"))
 	if err != nil {
-		refuse(w, http.StatusBadRequest, "invalid_grant", "subject token is not valid", "err", err)
+		refuse(w, http.StatusBadRequest, "invalid_grant", "subject token is not valid", "err", shorten(err))
 		return
 	}
 	if base.String("demo_token_use") != tokens.UseAgentBase || !base.HasAudience(s.cfg.ProxyClientID) {
@@ -102,7 +113,7 @@ func (s *server) agentExchange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scopes := intersect(intersect(user.Groups, d.Capabilities), strings.Fields(r.Form.Get("scope")))
-	if !rule.allows(scopes) {
+	if len(scopes) == 0 || !rule.allows(scopes) { // also for the audience "public"
 		refuse(w, http.StatusForbidden, "access_denied", "no common right", attrs...)
 		return
 	}

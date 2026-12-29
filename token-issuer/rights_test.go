@@ -144,3 +144,26 @@ func TestDemoListener(t *testing.T) {
 		}
 	}
 }
+
+// A mistake in one file must not delay a change in the other one.
+func TestReload_FilesAreIndependent(t *testing.T) {
+	s := newDelegationServer(t)
+	base := s.base(t, "alice-finance")
+	s.write(t, "delegations.yaml", "delegations: [{agent: ")
+	s.wantStatus(t, base, http.StatusOK)
+	s.write(t, "users.yaml", aliceLeftFinance)
+	s.wantStatus(t, base, http.StatusForbidden)
+}
+
+func TestReload_InvalidUsersKeepRights(t *testing.T) {
+	for name, content := range map[string]string{
+		"empty": "", "wrong key": "users: [{id: alice, grops: [finance]}]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newDelegationServer(t)
+			base := s.base(t, "alice-finance")
+			s.write(t, "users.yaml", content)
+			s.wantStatus(t, base, http.StatusOK)
+		})
+	}
+}

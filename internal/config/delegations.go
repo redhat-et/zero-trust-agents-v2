@@ -83,6 +83,32 @@ func (c *Config) validateDelegationMode() error {
 	if len(c.ProxyClientSecret) < minProxySecret {
 		return fmt.Errorf("PROXY_CLIENT_SECRET needs at least %d characters with DELEGATIONS_FILE", minProxySecret)
 	}
+	if _, err := LoadUsersStrict(c.UsersFile); err != nil {
+		return err
+	}
 	_, err := LoadDelegations(c.DelegationsFile)
 	return err
+}
+
+// LoadUsersStrict reads the users by ID. Other than Load without
+// delegations, it refuses unknown keys and a file without a list of users, such as a half-written one.
+func LoadUsersStrict(path string) (map[string]User, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read users file: %w", err)
+	}
+	var file usersFile
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&file); err != nil && !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("parse users file: %w", err)
+	}
+	if file.Users == nil {
+		return nil, errors.New("users file: no list \"users\"")
+	}
+	byID := make(map[string]User, len(file.Users))
+	for _, u := range file.Users {
+		byID[u.ID] = u
+	}
+	return byID, nil
 }

@@ -94,3 +94,16 @@ func TestLoad_InvalidDelegations(t *testing.T) {
 		t.Error("want an error at startup")
 	}
 }
+
+func TestLoad_InvalidUsersWithDelegations(t *testing.T) {
+	t.Setenv("AGENTS_FILE", writeAgents(t, testAgentsYAML))
+	users := writeTemp(t, "users: [{id: alice, grops: [finance]}]")
+	if _, err := Load(users); err != nil {
+		t.Fatalf("without delegations, unknown keys stay allowed: %v", err)
+	}
+	t.Setenv("PROXY_CLIENT_SECRET", strings.Repeat("x", 32))
+	t.Setenv("DELEGATIONS_FILE", writeFile(t, "delegations.yaml", fromTarvik))
+	if _, err := Load(users); err == nil || !strings.Contains(err.Error(), "grops") {
+		t.Errorf("error = %v, want one about grops", err)
+	}
+}

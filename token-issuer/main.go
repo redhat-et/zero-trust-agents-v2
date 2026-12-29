@@ -25,6 +25,9 @@ func main() {
 		logger.Error("load config", "err", err)
 		os.Exit(1)
 	}
+	if cfg.DelegationsFile != "" {
+		slog.SetDefault(logger) // one log with one format
+	}
 	logger.Info("agent audiences loaded", "count", len(cfg.Agents))
 	signer, err := tokens.NewSignerFromFile(cfg.SigningKeyFile)
 	if err != nil {

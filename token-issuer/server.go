@@ -56,7 +56,7 @@ func newServer(cfg *config.Config, jwks JWKSVerifier, signer *tokens.Signer) *se
 		s.subject = tokens.NewJWKSVerifier(cfg.SubjectTokenJWKSURL)
 	}
 	if cfg.DelegationsFile != "" {
-		s.rights = &rightsFiles{users: cfg.UsersFile, delegations: cfg.DelegationsFile}
+		s.rights = newRightsFiles(cfg.UsersFile, cfg.DelegationsFile)
 	}
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.HandleFunc("GET /.well-known/jwks.json", s.handleJWKS)
@@ -228,6 +228,9 @@ const (
 // Node demo, an unrecognized or invalid token gets a specific error
 // instead of falling through to a 500.
 func (s *server) handleToken(w http.ResponseWriter, r *http.Request) {
+	if s.rights != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, maxTokenRequest)
+	}
 	if err := r.ParseForm(); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
 		return
