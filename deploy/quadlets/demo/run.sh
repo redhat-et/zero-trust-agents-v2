@@ -76,10 +76,10 @@ log() { journalctl --user -u "$1" --since "$start" -o cat --no-pager; }
 # shellcheck disable=SC2329 # called by check
 direct_call() { # as alice-finance, in the network of the services
   podman run --rm --label io.tarvik.agent=alice-finance -v "$DATA/spire/socket:/run/spire:ro,z" --user 0 \
-    ghcr.io/spiffe/spire-agent:1.17.0 api fetch jwt -audience http://token-issuer:8080 -socketPath /run/spire/agent.sock |
+    --entrypoint /opt/spire/bin/spire-agent ghcr.io/spiffe/spire-agent:1.17.0 api fetch jwt -audience http://token-issuer:8080 -socketPath /run/spire/agent.sock |
     sed -n 's/^[[:space:]]*\(ey[^[:space:]]*\)$/Authorization: Bearer \1/p' | head -n 1 |
-    podman run --rm -i --network identity-tools --entrypoint curl "$TARVIK" -s -m 5 -o /dev/null -w '%{http_code}\n' \
-      -H @- http://10.89.90.11:8080/documents
+    podman run --rm -i --network identity-tools --entrypoint curl "$TARVIK" -s -m 5 -H @- \
+      http://10.89.90.11:8080/documents
 }
 start=$(date '+%F %T')
 
@@ -90,7 +90,7 @@ check "carol-finance is refused: neither Carol nor the agent may use finance" "F
 check "nobody-finance is refused: it has no identity" "Unauthorized|Forbidden" log nobody-finance
 check "An agent can't reach a service without Praxis" "^blocked$" \
   sh -c 'podman exec alice-finance curl -s -m 3 http://10.89.90.11:8080/healthz || echo blocked'
-check "A service refuses the identity of an agent" "^401$" direct_call
+check "A service refuses the identity of an agent" "invalid_token" direct_call
 
 echo
 echo "What the token issuer decided:"

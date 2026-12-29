@@ -9,6 +9,10 @@ export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 die() { echo "Error: $*" >&2; exit 1; }
 
 spire() { # <command...>: spire-server in its container
+  podman exec spire-server /opt/spire/bin/spire-server "$@" -socketPath /api/server.sock
+}
+
+spire_input() { # the same, with standard input
   podman exec -i spire-server /opt/spire/bin/spire-server "$@" -socketPath /api/server.sock
 }
 

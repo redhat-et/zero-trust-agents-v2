@@ -51,7 +51,7 @@ plan=$(spire entry show -output json | jq --slurpfile want "$file" --arg p "$age
 count() { jq ".$1 | length" <<<"$plan"; }
 for action in create update; do
   [ "$(count $action)" = 0 ] && continue
-  jq "{entries: .$action}" <<<"$plan" | spire entry $action -data - >/dev/null ||
+  jq "{entries: .$action}" <<<"$plan" | spire_input entry $action -data - >/dev/null ||
     die "SPIRE refused to $action entries. Run the command again to see what is left"
 done
 jq -r '(.create[] | "created  " + .spiffe_id), (.update[] | "updated  " + .spiffe_id)' <<<"$plan"
@@ -60,7 +60,7 @@ if [ "$(count delete)" != 0 ]; then
   if [ -n "$prune" ]; then
     jq -r '.delete[] | "deleting " + .spiffe_id' <<<"$plan"
     jq -r '.delete[].entry_id' <<<"$plan" | while read -r id; do
-      spire entry delete -entryID "$id" </dev/null >/dev/null
+      spire entry delete -entryID "$id" >/dev/null
     done
   else
     jq -r '.delete[] | "not in the file: " + .spiffe_id' <<<"$plan"
