@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Demo: four agents, two services, and who may read what.
+# Demo: five agents, two services, and who may read what.
 set -euo pipefail
 cd "$(dirname "$0")"
 # shellcheck source=../common.sh
@@ -7,34 +7,47 @@ cd "$(dirname "$0")"
 
 TARVIK=ghcr.io/redhat-et/tarvik:0.24.0
 DEMO="$QUADLETS/agent-identity-demo"
-AGENTS="alice-finance alice-hr carol-finance nobody-finance"
+AGENTS="alice-finance carol-hr alice-hr alice-engineering nobody-finance"
 DEMO_SERVICES="documents-finance documents-hr demo-model"
 domain=$(trust_domain)
 # The folder that setup.sh gave to the token issuer
 delegations=$(sed -n 's|^Volume=\(.*\):/delegations:.*|\1|p' "$UNITS/token-issuer.container")/delegations.yaml
 
+# The demo must never touch your own agents.
+other=''
+for id in $(grep -oE "spiffe://[^]' \",}]+" "$delegations" || true); do
+  case " $AGENTS " in *" ${id##*/} "*) ;; *) other="$other ${id##*/}" ;; esac
+done
+
 if [ "${1:-}" = --cleanup ]; then
+  [ -d "$DEMO" ] || die "the demo isn't installed"
+  [ -z "$other" ] || die "$delegations also has other agents:$other. Remove the agents of the demo from it yourself: $AGENTS"
   # shellcheck disable=SC2086
   systemctl --user stop $AGENTS $DEMO_SERVICES 2>/dev/null || true
   echo "delegations: []" > "$delegations"
-  echo '{"entries": []}' > "$DEMO/none.json"
-  ../sync-spire.sh "$DEMO/none.json" --prune
+  for a in $AGENTS; do
+    for id in $(spire entry show -spiffeID "spiffe://$domain/agent/$a" -output json | jq -r '.entries[].id'); do
+      spire entry delete -entryID "$id" >/dev/null
+    done
+    podman volume rm -f "tarvik-$a-workspace" >/dev/null
+  done
   rm -rf "$DEMO"
   systemctl --user daemon-reload
-  for a in $AGENTS; do podman volume rm -f "tarvik-$a-workspace" >/dev/null; done
-  podman secret rm demo-model-key >/dev/null
+  podman secret rm demo-model-key >/dev/null 2>&1 || true
+  echo "The demo is removed."
   exit
 fi
 [ $# = 0 ] || die "usage: run.sh [--cleanup]"
-if [ ! -d "$DEMO" ] && ! grep -q '^delegations: \[\]' "$delegations"; then
-  die "$delegations already has agents. The demo would replace them, so it needs a server without agents"
-fi
+[ -z "$other" ] || die "$delegations has other agents:$other. The demo would replace them, so it needs a server without agents"
 
 echo "Preparing the services and agents ..."
 podman build -q -t localhost/document-service:latest -f ../../podman/Containerfile.document-service ../../.. >/dev/null &
+documents=$!
 podman build -q -t localhost/demo-model:latest -f model/Containerfile ../../.. >/dev/null &
+model=$!
 podman image exists "$TARVIK" || podman pull -q "$TARVIK" >/dev/null
-wait
+wait "$documents" || die "can't build the document service"
+wait "$model" || die "can't build the model of the demo"
 printf 'not-a-real-key' | podman secret create --replace demo-model-key - >/dev/null
 
 out=$(mktemp -d)
@@ -75,21 +88,32 @@ check() { # <what> <pattern> <command...>: the output must match the pattern
 log() { journalctl --user -u "$1" --since "$start" -o cat --no-pager; }
 # shellcheck disable=SC2329 # called by check
 direct_call() { # as alice-finance, in the network of the services
-  podman run --rm --label io.tarvik.agent=alice-finance -v "$DATA/spire/socket:/run/spire:ro,z" --user 0 \
+  # The token goes only into the pipe and not into the journal.
+  podman run --rm --log-driver none --label io.tarvik.agent=alice-finance -v "$DATA/spire/socket:/run/spire:ro,z" --user 0 \
     --entrypoint /opt/spire/bin/spire-agent ghcr.io/spiffe/spire-agent:1.17.0 api fetch jwt -audience http://token-issuer:8080 -socketPath /run/spire/agent.sock |
     sed -n 's/^[[:space:]]*\(ey[^[:space:]]*\)$/Authorization: Bearer \1/p' | head -n 1 |
     podman run --rm -i --network identity-tools --entrypoint curl "$TARVIK" -s -m 5 -H @- \
       http://10.89.90.11:8080/documents
 }
+# shellcheck disable=SC2329 # called by check
+blocked() { # curl's 7 and 28: no connection. Other errors mean that the check didn't work.
+  local code=0
+  podman exec alice-finance curl -s -m 3 -o /dev/null http://10.89.90.11:8080/healthz || code=$?
+  case $code in 7 | 28) echo blocked ;; *) echo "curl ended with $code" ;; esac
+}
+# shellcheck disable=SC2329 # called by check
+decision() { podman logs --since "${start/ /T}" token-issuer 2>&1; }
+refused() { echo "no common right.*/agent/$1 .*audience=$2"; }
 start=$(date '+%F %T')
 
 echo
 check "alice-finance reads a document of finance" "Q4 Financial Report" podman exec alice-finance tarvik ask "Read a document"
-check "alice-hr is refused: Alice isn't in hr" "Forbidden" log alice-hr
-check "carol-finance is refused: neither Carol nor the agent may use finance" "Forbidden" log carol-finance
-check "nobody-finance is refused: it has no identity" "Unauthorized|Forbidden" log nobody-finance
-check "An agent can't reach a service without Praxis" "^blocked$" \
-  sh -c 'podman exec alice-finance curl -s -m 3 http://10.89.90.11:8080/healthz || echo blocked'
+check "carol-hr reads a document of hr" "HR Guidelines" podman exec carol-hr tarvik ask "Read a document"
+check "alice-hr is refused: the agent may use hr, but Alice isn't in hr" "$(refused alice-hr hr)" decision
+check "alice-engineering is refused: Alice is in finance, but the agent may not use it" \
+  "$(refused alice-engineering finance)" decision
+check "nobody-finance is refused: it has no identity" "Unauthorized" log nobody-finance
+check "An agent can't reach a service without Praxis" "^blocked$" blocked
 check "A service refuses the identity of an agent" "invalid_token" direct_call
 
 echo

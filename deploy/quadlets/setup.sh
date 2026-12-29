@@ -12,12 +12,14 @@ usage() {
 Usage: setup.sh --trust-domain <name> [--delegations-dir <folder>]
 
   --trust-domain     Name for the identities, for example agents.example.com
-  --delegations-dir  Folder with delegations.yaml from "tarvik deploy"
+  --delegations-dir  Folder with delegations.yaml from "tarvik deploy". It is
+                     remembered. Containers must be able to read it, and
+                     SELinux labels change for all files in it
                      (default: $DATA/delegations)
 USAGE
 }
 
-domain='' delegations="$DATA/delegations"
+domain='' delegations=''
 while [ $# -gt 0 ]; do
   case $1 in
     --trust-domain) domain=${2:?"--trust-domain needs a value"}; shift 2 ;;
@@ -37,15 +39,26 @@ done
 if [ -f "$DATA/trust-domain" ] && [ "$(trust_domain)" != "$domain" ]; then
   die "this server uses the trust domain $(trust_domain). To change it, run teardown.sh --delete-data first"
 fi
-mkdir -p "$delegations"
+umask 077
+mkdir -p "$DATA"
+chmod 700 "$DATA"
+[ -n "$delegations" ] || delegations=$(cat "$DATA/delegations-dir" 2>/dev/null || echo "$DATA/delegations")
+if [ ! -d "$delegations" ]; then
+  mkdir -p "$delegations"
+  chmod 755 "$delegations"
+fi
 delegations=$(cd "$delegations" && pwd)
-[[ $delegations =~ ^[A-Za-z0-9/._-]+$ ]] || die "the path $delegations has characters that a unit file can't hold"
+for path in "$DATA" "$delegations"; do
+  [[ $path =~ ^[A-Za-z0-9/._-]+$ ]] || die "the path $path has characters that a unit file can't hold"
+done
+case $delegations in / | "$HOME") die "use a folder of its own for the delegations, not $delegations" ;; esac
+[[ $(stat -c %A "$delegations") == *r-x ]] || die "the token issuer can't read $delegations. Run: chmod 755 $delegations"
 loginctl enable-linger || die "can't enable lingering, so services would stop when you log out. Run: sudo loginctl enable-linger $USER"
 
 # --- Data and secrets
-umask 077
-mkdir -p "$DATA"/{rights,praxis,delegations} "$DATA"/spire/{conf,server,api,node,socket} "$UNITS"
+mkdir -p "$DATA"/{rights,praxis} "$DATA"/spire/{conf,server,api,node,socket} "$UNITS"
 echo "$domain" > "$DATA/trust-domain"
+echo "$delegations" > "$DATA/delegations-dir"
 
 if [ ! -f "$DATA/spire/node/node.crt" ]; then
   # The certificate with which the SPIRE agent logs in. Its CA signs nothing
@@ -79,12 +92,17 @@ keep ../../config/users.yaml "$DATA/rights/users.yaml"
 keep config/services.yaml "$DATA/rights/services.yaml"
 keep config/praxis.yaml "$DATA/praxis/praxis.yaml"
 keep config/policy.yaml "$DATA/praxis/policy.yaml"
-[ -f "$delegations/delegations.yaml" ] || echo "delegations: []" > "$delegations/delegations.yaml"
+if [ ! -f "$delegations/delegations.yaml" ]; then
+  echo "delegations: []" > "$delegations/delegations.yaml"
+  chmod 644 "$delegations/delegations.yaml"
+fi
+[[ $(stat -c %A "$delegations/delegations.yaml") == *r-- ]] ||
+  die "the token issuer can't read $delegations/delegations.yaml. Run: chmod 644 $delegations/delegations.yaml"
 [ -f "$QUADLETS/tarvik.network" ] || cp units/tarvik.network "$QUADLETS/tarvik.network"
 # These containers aren't root. The folders hold no secrets, and the folder
 # above them stays closed for other users of the server.
-chmod 755 "$DATA/rights" "$DATA/praxis" "$DATA/spire/socket" "$delegations"
-chmod 644 "$DATA"/rights/*.yaml "$DATA"/praxis/*.yaml "$delegations/delegations.yaml"
+chmod 755 "$DATA/rights" "$DATA/praxis" "$DATA/spire/socket"
+chmod 644 "$DATA"/rights/*.yaml "$DATA"/praxis/*.yaml
 
 # --- Images, configuration and units
 echo "Building the token issuer and getting the images ..."
@@ -124,10 +142,12 @@ node="spiffe://$domain/node/server"
 if [ "$(spire entry show -spiffeID "$node" -output json | jq '.entries | length')" = 0 ]; then
   spire entry create -node -spiffeID "$node" -selector x509pop:subject:cn:agent-server >/dev/null
 fi
+agent_ok() { podman exec spire-agent /opt/spire/bin/spire-agent healthcheck -socketPath /socket/agent.sock >/dev/null 2>&1; }
 for _ in $(seq 30); do
-  [ -S "$DATA/spire/socket/agent.sock" ] && podman exec spire-agent /opt/spire/bin/spire-agent healthcheck -socketPath /socket/agent.sock >/dev/null 2>&1 && break
+  agent_ok && break
   sleep 1
 done
+agent_ok || die "the SPIRE agent doesn't start. See: journalctl --user -u spire-agent"
 sleep 2
 for s in $SERVICES; do
   systemctl --user is-active -q "$s" || die "$s isn't running. See: journalctl --user -u $s"

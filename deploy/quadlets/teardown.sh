@@ -14,11 +14,15 @@ esac
 
 # shellcheck disable=SC2086
 systemctl --user stop $SERVICES 2>/dev/null || true
-# The network stays if your own services still use it.
-if podman network rm identity-tools >/dev/null 2>&1; then
+rm -f "$UNITS"/*.container
+# Your own services can't start without the network and its unit.
+if grep -rqs --include='*.container' 'identity-tools\.network' "$QUADLETS"; then
+  echo "The network identity-tools stays, because other units use it."
+else
+  podman network rm identity-tools >/dev/null 2>&1 || true
   systemctl --user stop identity-tools-network 2>/dev/null || true
+  rm -rf "$UNITS"
 fi
-rm -rf "$UNITS"
 systemctl --user daemon-reload
 # shellcheck disable=SC2153 # DATA is from common.sh
 rm -f "$DATA/state"

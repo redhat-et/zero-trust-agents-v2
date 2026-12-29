@@ -45,7 +45,8 @@ explains the manifests.
 2. Copy the units to `~/.config/containers/systemd/`.
 3. Copy `identity/delegations.yaml` to the folder that `setup.sh` printed.
    With `setup.sh --delegations-dir <folder>`, the token issuer reads it
-   directly from another folder, for example from a Git checkout.
+   directly from another folder, for example from a Git checkout. Use a folder
+   that holds nothing else: the setup changes the SELinux labels in it.
 4. Run `./sync-spire.sh identity/spire-entries.json --prune`. It adds and
    changes agents. With `--prune`, it also deletes agents that aren't in the
    file.
@@ -53,6 +54,10 @@ explains the manifests.
 
 When you remove an agent, its rights end with the change of
 `delegations.yaml`, even before you run `sync-spire.sh`.
+
+`tarvik deploy` writes no `identity` folder when no agent has an identity. So
+to remove the last one, write `delegations: []` to `delegations.yaml` and
+`{"entries": []}` to the file for `sync-spire.sh --prune`.
 
 ## Change rights and services
 
@@ -70,7 +75,9 @@ A new service needs these parts:
 1. A unit in the network `identity-tools`, with a fixed address between
    10.89.90.20 and 10.89.90.127. Praxis remembers a name for 60 seconds, so
    calls by name can hang after a restart.
-2. An entry in `services.yaml`.
+2. An entry in `services.yaml` with all rights of the service. At least one of
+   them must be granted. Users need the rights in `groups`, and agents in
+   `capabilities`.
 3. A route and a cluster in `praxis.yaml`, and a route in `policy.yaml`.
 
 In `policy.yaml`, the service gets a token only if all rights under
@@ -91,7 +98,8 @@ single folders, use `attenuation`. The token then has the granted ones:
 
 ## Remove
 
-`./teardown.sh` removes the services and keeps your data. With
+`./teardown.sh` removes the services and keeps your data. It also keeps the
+network `identity-tools` while your own units use it. With
 `--delete-data`, it also deletes identities, secrets and your edited files.
 
 ## Good to know

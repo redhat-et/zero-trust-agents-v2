@@ -70,7 +70,7 @@ OpenShell isn't needed.
 ```console
 $ cd deploy/quadlets
 $ ./setup.sh --trust-domain demo.example.com  # SPIRE + token issuer + Praxis
-$ demo/run.sh                                 # four agents, six checks
+$ demo/run.sh                                 # five agents, seven checks
 ```
 
 See `deploy/quadlets/README.md` and `docs/DEMO_WALKTHROUGH_QUADLETS.md`.
