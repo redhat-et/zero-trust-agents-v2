@@ -1,0 +1,10 @@
+FROM golang:1.27 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY deploy/quadlets/demo/model ./model
+RUN CGO_ENABLED=0 go build -o /out/model ./model
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/model /model
+USER nonroot
+ENTRYPOINT ["/model"]

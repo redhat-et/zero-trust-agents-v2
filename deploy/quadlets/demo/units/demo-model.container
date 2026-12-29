@@ -1,0 +1,15 @@
+[Unit]
+Description=Demo: a program that acts as the model
+StartLimitIntervalSec=0
+
+[Container]
+Image=localhost/demo-model:latest
+ContainerName=demo-model
+Network=tarvik.network
+ReadOnly=true
+DropCapability=all
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+RestartSec=3

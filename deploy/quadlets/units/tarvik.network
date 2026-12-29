@@ -1,0 +1,4 @@
+# The same file as from "tarvik deploy --target quadlet"
+[Network]
+NetworkName=tarvik
+Subnet=10.89.64.0/20

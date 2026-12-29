@@ -1,0 +1,36 @@
+# Each service needs a route and a cluster here, and a route in policy.yaml.
+# Give services a fixed address: Praxis remembers a name for 60 seconds.
+listeners:
+  - name: gateway
+    address: 0.0.0.0:8090
+    protocol: http
+    filter_chains: [main]
+
+filter_chains:
+  - name: main
+    filters:
+      - filter: policy
+        config_path: /conf/policy.yaml
+        allow_private_idp: true
+        body_access: read_write
+      - filter: router
+        routes:
+          - path_prefix: /finance/
+            cluster: finance
+          - path_prefix: /hr/
+            cluster: hr
+      # /finance/mcp becomes /mcp
+      - filter: path_rewrite
+        replace:
+          pattern: "^/[a-z0-9-]+/"
+          replacement: "/"
+      - filter: load_balancer
+        clusters:
+          - name: finance
+            endpoints: ["10.89.90.11:8080"]
+          - name: hr
+            endpoints: ["10.89.90.12:8080"]
+
+insecure_options:
+  allow_private_endpoints: true
+  allow_private_upstreams: true

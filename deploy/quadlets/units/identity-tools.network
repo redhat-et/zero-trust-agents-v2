@@ -1,0 +1,8 @@
+# Services, token issuer and SPIRE. "strict" blocks other networks, so agents
+# reach the services only through Praxis, which is in both networks.
+[Network]
+NetworkName=identity-tools
+Subnet=10.89.90.0/24
+# Automatic addresses. Lower ones are free for services with a fixed address.
+IPRange=10.89.90.128/25
+Options=isolate=strict

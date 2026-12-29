@@ -1,0 +1,18 @@
+[Unit]
+Description=Demo: documents of finance
+StartLimitIntervalSec=0
+
+[Container]
+Image=localhost/document-service:latest
+ContainerName=documents-finance
+Network=identity-tools.network:ip=10.89.90.11
+Environment=DEPARTMENT=finance
+Environment=ACCESS_TOKEN_ISSUER=http://token-issuer:8080
+Environment=ACCESS_TOKEN_JWKS_URL=http://token-issuer:8080/.well-known/jwks.json
+ReadOnly=true
+DropCapability=all
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+RestartSec=3

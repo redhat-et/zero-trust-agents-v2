@@ -1,0 +1,23 @@
+[Unit]
+Description=SPIRE server: gives each agent an identity
+StartLimitIntervalSec=0
+
+[Container]
+Image=ghcr.io/spiffe/spire-server:1.17.0
+ContainerName=spire-server
+Network=identity-tools.network
+Exec=-config /conf/server.conf
+Volume=@DATA@/spire/conf:/conf:ro,z
+Volume=@DATA@/spire/server:/data:Z
+Volume=@DATA@/spire/api:/api:z
+User=0
+ReadOnly=true
+DropCapability=all
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

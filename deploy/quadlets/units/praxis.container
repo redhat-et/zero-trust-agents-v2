@@ -1,0 +1,23 @@
+[Unit]
+Description=Praxis: exchanges the identity of an agent for a token
+After=token-issuer.service
+StartLimitIntervalSec=0
+
+[Container]
+Image=ghcr.io/praxis-proxy/ai:0.15.1
+ContainerName=praxis
+Network=tarvik.network
+Network=identity-tools.network
+Exec=-c /conf/praxis.yaml
+Volume=@DATA@/praxis:/conf:ro,z
+Secret=identity-proxy-secret,type=env,target=PRAXIS_CLIENT_SECRET
+ReadOnly=true
+DropCapability=all
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

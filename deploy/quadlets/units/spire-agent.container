@@ -1,0 +1,33 @@
+[Unit]
+Description=SPIRE agent: recognizes agents by their container label
+After=spire-server.service podman.socket
+Wants=podman.socket
+StartLimitIntervalSec=0
+
+[Container]
+Image=ghcr.io/spiffe/spire-agent:1.17.0
+ContainerName=spire-agent
+Network=identity-tools.network
+Exec=-config /conf/agent.conf
+Volume=@DATA@/spire/conf:/conf:ro,z
+Volume=@DATA@/spire/node:/node:ro,Z
+Volume=@DATA@/spire/socket:/socket:z
+Volume=%t/podman:%t/podman
+# No state: at each start, the agent logs in again with its certificate. So it
+# comes back after a long stop, when its old identity is no longer valid.
+Tmpfs=/data
+User=0
+ReadOnly=true
+DropCapability=all
+NoNewPrivileges=true
+# To find the container of a process that asks for an identity
+PodmanArgs=--pid=host --cgroupns=host
+
+[Service]
+# The server makes new certificates from time to time. Get the current ones.
+ExecStartPre=/bin/sh -c 'exec podman exec spire-server /opt/spire/bin/spire-server bundle show -socketPath /api/server.sock > @DATA@/spire/conf/bootstrap.crt'
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
