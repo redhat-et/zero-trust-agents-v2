@@ -1,5 +1,10 @@
 package main
 
+import (
+	"slices"
+	"strings"
+)
+
 // Document data ported from zero-trust-agent-demo
 // document-service/internal/store/documents.go (Apache-2.0, same author).
 
@@ -82,5 +87,6 @@ func Documents(department string) []*Document {
 			}
 		}
 	}
+	slices.SortFunc(out, func(a, b *Document) int { return strings.Compare(a.ID, b.ID) })
 	return out
 }
