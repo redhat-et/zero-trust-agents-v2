@@ -54,6 +54,11 @@ gateway's JWT signing keys and SPIRE's CA should be persisted and
 rotated — on a throwaway cluster they are ephemeral, which is fine for
 a demo and wrong for production.
 
+For agents without a sandbox, the proxy's client secret is as important
+as the signing key: with it and a valid SVID, a caller gets the tokens
+of that agent. Give it only to the proxy, as a Podman or Kubernetes
+secret, and keep the issuer in a network that agents can't reach.
+
 ## Human identity: Keycloak (OpenShift) or any IdP
 
 On OpenShift, Keycloak is the identity provider: the subject token is a
@@ -194,5 +199,8 @@ verification sits at the network boundary, not in the agent's prompt.
 - The issuer's 401/403 rates by cause (`invalid_client_assertion`,
   `insufficient_department_permissions`, `invalid_audience`): each is
   an attack or a misconfiguration being correctly refused.
+- `users or delegations are not valid` in the issuer's log (agents
+  without a sandbox). Until someone repairs the file, a right that was
+  removed in the same change is still valid.
 - Gateway token-grant failures (`Token grant failed` in supervisor
   logs) — scenario 3 shows what a healthy deny looks like.
