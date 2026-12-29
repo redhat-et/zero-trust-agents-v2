@@ -78,7 +78,9 @@ A new service needs these parts:
 2. An entry in `services.yaml` with all rights of the service. At least one of
    them must be granted. Users need the rights in `groups`, and agents in
    `capabilities`.
-3. A route and a cluster in `praxis.yaml`, and a route in `policy.yaml`.
+3. A route and a cluster in `praxis.yaml`, and a route in `policy.yaml`. Copy
+   the timeouts of the other clusters. Without them, a call can hang after the
+   service restarts.
 
 In `policy.yaml`, the service gets a token only if all rights under
 `permissions` are granted. For rights that only some agents have, such as

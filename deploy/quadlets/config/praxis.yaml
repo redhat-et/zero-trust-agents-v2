@@ -24,12 +24,20 @@ filter_chains:
         replace:
           pattern: "^/[a-z0-9-]+/"
           replacement: "/"
+      # A restarted service is a new container. Without a short idle timeout,
+      # Praxis can use a connection to the old one, and the call hangs.
       - filter: load_balancer
         clusters:
           - name: finance
             endpoints: ["10.89.90.11:8080"]
+            idle_timeout_ms: 1000
+            connection_timeout_ms: 2000
+            read_timeout_ms: 30000
           - name: hr
             endpoints: ["10.89.90.12:8080"]
+            idle_timeout_ms: 1000
+            connection_timeout_ms: 2000
+            read_timeout_ms: 30000
 
 insecure_options:
   allow_private_endpoints: true
