@@ -107,3 +107,17 @@ func TestLoad_InvalidUsersWithDelegations(t *testing.T) {
 		t.Errorf("error = %v, want one about grops", err)
 	}
 }
+
+func TestLoadUsersStrict_OneDocument(t *testing.T) {
+	const users = "users: [{id: alice, groups: [finance]}]\n"
+	for content, ok := range map[string]bool{
+		users:                   true,
+		"users: []\n":           true,
+		users + "---\nusers: [": false,
+		users + "---\n" + users: false,
+	} {
+		if _, err := LoadUsersStrict(writeTemp(t, content)); (err == nil) != ok {
+			t.Errorf("%q: error = %v, want ok = %v", content, err, ok)
+		}
+	}
+}

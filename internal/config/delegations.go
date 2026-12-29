@@ -103,6 +103,9 @@ func LoadUsersStrict(path string) (map[string]User, error) {
 	if err := dec.Decode(&file); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parse users file: %w", err)
 	}
+	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
+		return nil, errors.New("users file: more than one YAML document")
+	}
 	if file.Users == nil {
 		return nil, errors.New("users file: no list \"users\"")
 	}
