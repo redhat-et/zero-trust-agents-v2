@@ -37,12 +37,9 @@ func (s *server) isProxy(r *http.Request) bool {
 }
 
 // agentBaseToken: an agent's SPIFFE token in, a token for the agent's user
-// out. Only the proxy can use that token, and only at this issuer.
+// out. The SPIFFE token is the login, so the proxy sends no secret here. It
+// needs its secret to use the base token.
 func (s *server) agentBaseToken(w http.ResponseWriter, r *http.Request) {
-	if !s.isProxy(r) {
-		refuse(w, http.StatusUnauthorized, "invalid_client", "wrong login of the proxy")
-		return
-	}
 	if r.Form.Get("client_assertion_type") != jwtSpiffeAssertType {
 		refuse(w, http.StatusBadRequest, "invalid_request", "unsupported client_assertion_type")
 		return

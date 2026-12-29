@@ -147,15 +147,16 @@ Agent ──SVID──▶ Praxis ──final token──▶ Service
 ```
 
 1. The agent gets its JWT-SVID from SPIRE and sends it to Praxis.
-1. Praxis sends the SVID to the issuer (`client_credentials` with a
+2. Praxis sends the SVID to the issuer (`client_credentials` with a
    `jwt-spiffe` client assertion). The issuer looks up the user the agent
    works for and returns a base token that only Praxis can use.
-1. Praxis exchanges the base token (RFC 8693). The scope of the final
+3. Praxis exchanges the base token (RFC 8693). The scope of the final
    token is `user.groups ∩ agent.capabilities ∩ requested scope`. If
    nothing is left, there is no token.
 
-Praxis logs in with a client secret for both requests. The agent never
-sees the user's token, the base token or the final token.
+For the first request, the agent's SVID is the login. For the second one,
+Praxis needs its client secret, so a base token is useless without it. The
+agent never sees the user's token, the base token or the final token.
 
 | Setting | Meaning |
 |---|---|

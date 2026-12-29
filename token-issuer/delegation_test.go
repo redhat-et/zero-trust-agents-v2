@@ -162,6 +162,22 @@ func TestAgentBase_Claims(t *testing.T) {
 	}
 }
 
+// Praxis sends no login here: the SPIFFE token is the login of the client.
+func TestAgentBase_NoProxyLogin(t *testing.T) {
+	s := newDelegationServer(t)
+	status, body, _ := s.post(t, "", baseForm("alice-finance"))
+	if status != http.StatusOK {
+		t.Fatalf("%d %v", status, body)
+	}
+	// Without the login of the proxy, the base token is useless.
+	for _, secret := range []string{"", "wrong"} {
+		status, exchanged, _ := s.post(t, secret, exchangeForm(body["access_token"].(string), "finance", "finance"))
+		if status != http.StatusUnauthorized && status != http.StatusBadRequest || exchanged["access_token"] != nil {
+			t.Errorf("secret %q: got %d %v", secret, status, exchanged["error"])
+		}
+	}
+}
+
 func TestAgentBase_Refused(t *testing.T) {
 	s := newDelegationServer(t)
 	wrongType := baseForm("alice-finance")
@@ -172,8 +188,6 @@ func TestAgentBase_Refused(t *testing.T) {
 		status       int
 		code         string
 	}{
-		{"wrong secret", proxySecret + "x", baseForm("alice-finance"), 401, "invalid_client"},
-		{"no secret", "", baseForm("alice-finance"), 401, "invalid_client"},
 		{"bad SVID", proxySecret, baseForm("forged"), 401, "invalid_client"},
 		{"no delegation", proxySecret, baseForm("nobody"), 403, "unauthorized_client"},
 		{"longer name", proxySecret, baseForm("alice-finance-2"), 403, "unauthorized_client"},
