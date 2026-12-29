@@ -53,6 +53,12 @@ type Config struct {
 	SigningKeyFile      string
 	SubjectTokenIssuer  string
 	SubjectTokenJWKSURL string
+
+	// The mode for agents without a sandbox is on if DelegationsFile is set.
+	DelegationsFile   string
+	UsersFile         string
+	ProxyClientID     string
+	ProxyClientSecret string
 }
 
 // envOr returns the environment value for key, or def when it is unset
@@ -69,21 +75,17 @@ func envOr(key, def string) string {
 // presence is validated by the issuer when it loads the file, not here:
 // verifiers of this package never hold it.
 func Load(path string) (*Config, error) {
-	data, err := os.ReadFile(path)
+	users, err := LoadUsers(path)
 	if err != nil {
-		return nil, fmt.Errorf("read users file: %w", err)
-	}
-	var uf usersFile
-	if err := yaml.Unmarshal(data, &uf); err != nil {
-		return nil, fmt.Errorf("parse users file: %w", err)
+		return nil, err
 	}
 	agents, err := loadAgents(envOr("AGENTS_FILE", "config/agents.yaml"))
 	if err != nil {
 		return nil, err
 	}
 	spireIssuer := envOr("SPIRE_ISSUER", "http://spire-oidc:8080")
-	return &Config{
-		Users:               uf.Users,
+	cfg := &Config{
+		Users:               users,
 		Agents:              agents,
 		GatewayPrefix:       envOr("GATEWAY_TRUST_DOMAIN_PREFIX", "spiffe://openshell.local/openshell/gateway/"),
 		SupervisorPrefix:    envOr("SUPERVISOR_TRUST_DOMAIN_PREFIX", "spiffe://openshell.local/openshell/sandbox/"),
@@ -95,7 +97,29 @@ func Load(path string) (*Config, error) {
 		SigningKeyFile:      envOr("ACCESS_TOKEN_SIGNING_KEY_FILE", "/etc/zt2/access-token-signing-key.pem"),
 		SubjectTokenIssuer:  envOr("SUBJECT_TOKEN_ISSUER", ""),
 		SubjectTokenJWKSURL: envOr("SUBJECT_TOKEN_JWKS_URL", ""),
-	}, nil
+
+		DelegationsFile:   envOr("DELEGATIONS_FILE", ""),
+		UsersFile:         path,
+		ProxyClientID:     envOr("PROXY_CLIENT_ID", "praxis"),
+		ProxyClientSecret: envOr("PROXY_CLIENT_SECRET", ""),
+	}
+	if err := cfg.validateDelegationMode(); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+// LoadUsers reads the users and their groups from the YAML file at path.
+func LoadUsers(path string) ([]User, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read users file: %w", err)
+	}
+	var uf usersFile
+	if err := yaml.Unmarshal(data, &uf); err != nil {
+		return nil, fmt.Errorf("parse users file: %w", err)
+	}
+	return uf.Users, nil
 }
 
 // loadAgents reads agent audiences from path and rejects the configs
