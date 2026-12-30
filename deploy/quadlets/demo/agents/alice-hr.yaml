@@ -1,0 +1,12 @@
+# Refused: the agent may use hr, but Alice isn't in hr.
+apiVersion: tarvik.io/v1alpha1
+kind: AgentManifest
+metadata: {name: alice-hr, version: 1.0.0}
+spec:
+  base: {image: "ghcr.io/redhat-et/tarvik:0.24.0"}
+  prompt: {text: Read the documents of your department.}
+  identity: {user: alice, capabilities: [hr]}
+  mcpServers:
+    - {name: hr, transport: streamable_http, url: "http://praxis:8090/hr/mcp", auth: spiffe}
+  env: {LLM_BASE_URL: "http://demo-model:8080/v1", LLM_MODEL: demo}
+  secrets: [{name: LLM_API_KEY, required: true, podmanSecret: demo-model-key}]

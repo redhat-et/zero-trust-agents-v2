@@ -1,0 +1,61 @@
+engine_settings:
+  dispatch: policy
+
+plugins:
+  # Who is calling? Check the SPIFFE token of the agent.
+  - name: agent-svid
+    kind: identity/jwt
+    hooks: [identity.resolve]
+    mode: sequential
+    on_error: fail
+    capabilities: [perform_http]
+    config:
+      role: caller_workload
+      trusted_issuers:
+        - issuer: http://spire-oidc:8080
+          audiences: ["http://token-issuer:8080"]
+          algorithms: [ES256]
+          decoding_key:
+            kind: jwks_url
+            url: http://spire-oidc:8080/keys
+            insecure_http: true
+          leeway_seconds: 10
+      claim_mapper: standard
+      credential:
+        kind: header
+        name: X-Workload-Token
+  # What may it do? Get a token for one service.
+  - name: issuer
+    kind: delegator/oauth
+    hooks: [token.delegate]
+    mode: sequential
+    on_error: fail
+    capabilities: [perform_http, read_inbound_credentials, write_delegated_tokens]
+    config:
+      token_endpoint: http://token-issuer:8080/token
+      insecure_http: true
+      client_id: praxis
+      client_secret_source:
+        kind: env_var
+        name: PRAXIS_CLIENT_SECRET
+      timeout_seconds: 5
+      default_outbound_header: Authorization
+
+global:
+  authentication: [agent-svid]
+
+routes:
+  - http: {path_prefix: /finance/}
+    authorization:
+      pre_invocation:
+        - "delegate(issuer, target: finance, audience: finance, permissions: [finance], subject: caller_workload)"
+        - "!delegation.granted: deny"
+  - http: {path_prefix: /hr/}
+    authorization:
+      pre_invocation:
+        - "delegate(issuer, target: hr, audience: hr, permissions: [hr], subject: caller_workload)"
+        - "!delegation.granted: deny"
+  - http: {path_prefix: /}
+    authorization:
+      pre_invocation:
+        - deny

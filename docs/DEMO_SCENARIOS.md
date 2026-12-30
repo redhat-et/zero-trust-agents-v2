@@ -4,6 +4,9 @@ Each scenario is a script in `scripts/` — run them after `scripts/setup.sh`.
 Every script prints what it does and exits non-zero if the result differs
 from the expectation.
 
+Agents on one server without OpenShell have their own demo, see
+[the walkthrough](DEMO_WALKTHROUGH_QUADLETS.md).
+
 ## Scenario numbering
 
 Scenario numbers are a stable index rather than a contiguous count: the

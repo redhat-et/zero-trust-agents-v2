@@ -1,0 +1,23 @@
+[Unit]
+Description=SPIRE key service: public keys to check the identity of agents
+After=spire-server.service
+StartLimitIntervalSec=0
+
+[Container]
+Image=ghcr.io/spiffe/oidc-discovery-provider:1.17.0
+ContainerName=spire-oidc
+Network=identity-tools.network
+Exec=-config /conf/oidc.conf
+Volume=@DATA@/spire/conf:/conf:ro,z
+Volume=@DATA@/spire/api:/api:z
+User=0
+ReadOnly=true
+DropCapability=all
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

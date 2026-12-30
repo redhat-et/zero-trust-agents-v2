@@ -1,0 +1,32 @@
+[Unit]
+Description=Token issuer: user rights and agent capabilities become a token
+After=spire-oidc.service
+StartLimitIntervalSec=0
+
+[Container]
+Image=localhost/token-issuer:latest
+ContainerName=token-issuer
+Network=identity-tools.network:ip=10.89.90.10
+# Folders and not files: a changed file is often a new file
+Volume=@DATA@/rights:/rights:ro,z
+Volume=@DELEGATIONS@:/delegations:ro,z
+# Not in /run/secrets: with a read-only root, Podman 6.1 fails there
+Secret=identity-signing-key,type=mount,target=/etc/signing.pem,uid=65532,mode=0400
+Secret=identity-proxy-secret,type=env,target=PROXY_CLIENT_SECRET
+Environment=USERS_FILE=/rights/users.yaml
+Environment=AGENTS_FILE=/rights/services.yaml
+Environment=DELEGATIONS_FILE=/delegations/delegations.yaml
+Environment=ACCESS_TOKEN_SIGNING_KEY_FILE=/etc/signing.pem
+Environment=ACCESS_TOKEN_ISSUER=http://token-issuer:8080
+Environment=JWT_SVID_AUDIENCE=http://token-issuer:8080
+Environment=SPIRE_ISSUER=http://spire-oidc:8080
+ReadOnly=true
+DropCapability=all
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

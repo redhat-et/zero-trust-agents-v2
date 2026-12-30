@@ -12,7 +12,7 @@ token-mint time**.
 | Component | Directory | Role |
 |---|---|---|
 | Token issuer | `token-issuer/` | Go port of the upstream Node demo issuer, plus the departments∩capabilities intersection. Mints user subject tokens; performs the gateway (intermediate) and supervisor (final) RFC 8693 exchanges; verifies SPIFFE JWT-SVIDs against SPIRE's JWKS. |
-| Document service | `document-service/` | Protected resource server, one instance per department. Validates audience + scope on the final token; serves the v1 sample documents. |
+| Document service | `document-service/` | Protected resource server, one instance per department. Validates audience + scope on the final token; serves the v1 sample documents over HTTP and as MCP tools at `/mcp`. |
 | SPIRE | `deploy/podman/spire/` | Workload identity: server, agent (Workload API socket), OIDC discovery provider (JWKS). Adapted from the upstream OpenShell podman demo. |
 | OpenShell gateway | `deploy/podman/scripts/start-gateway.sh` | Runs as a container, holds per-user provider profiles with stored subject tokens, performs the intermediate exchange on behalf of sandboxes. |
 | Provider profiles | `deploy/podman/profiles/` | One per user × capability. Capabilities are profile-configured, never sandbox-chosen. |
@@ -136,7 +136,8 @@ Two properties matter for the security story:
 Many small agents can run on one Podman server without OpenShell. Each
 agent still has its own identity, and the same rule applies at
 token-mint time. A proxy ([Praxis](https://github.com/praxis-proxy/praxis))
-does the exchange instead of the OpenShell gateway and supervisor:
+does the exchange instead of the OpenShell gateway and supervisor.
+[deploy/quadlets](../deploy/quadlets/README.md) sets this up:
 
 ```text
 Agent ──SVID──▶ Praxis ──final token──▶ Service

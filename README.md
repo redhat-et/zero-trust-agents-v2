@@ -62,6 +62,19 @@ document-service layout is structurally the same as macOS (published
 ports + nip.io + `allowed_ips`, with the host's real IP detected at
 setup). See the networking notes in `docs/ARCHITECTURE.md`.
 
+## Quick start (many agents on one server, without a sandbox)
+
+Requirements: RHEL 10 or similar on x86_64, rootless Podman, jq, openssl.
+OpenShell isn't needed.
+
+```console
+$ cd deploy/quadlets
+$ ./setup.sh --trust-domain demo.example.com  # SPIRE + token issuer + Praxis
+$ demo/run.sh                                 # five agents, seven checks
+```
+
+See `deploy/quadlets/README.md` and `docs/DEMO_WALKTHROUGH_QUADLETS.md`.
+
 ## Documentation
 
 - `docs/ARCHITECTURE.md` — components, token flow, claim schema
@@ -82,6 +95,7 @@ host — the quick starts above) and OpenShift/ROSA
 | `token-issuer/` | Go token issuer (subject tokens, RFC 8693 exchanges, SVID verification) |
 | `document-service/` | Go protected resource server, one instance per department |
 | `deploy/podman/` | SPIRE configs, gateway/services scripts, provider profiles |
+| `deploy/quadlets/` | Identity for agents on one Podman server, without a sandbox |
 | `deploy/openshift/` | Helm values, manifests, and setup for ROSA/OpenShift |
 | `deploy/openshift/keycloak/` | Reproducible Keycloak deployment and realm export |
 | `scripts/` | setup, teardown, one script per scenario, and the driver harness |

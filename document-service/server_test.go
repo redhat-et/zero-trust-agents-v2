@@ -249,3 +249,16 @@ func TestTokenFromAnotherKeyRejected(t *testing.T) {
 		t.Fatalf("want 401 invalid_token, got %d %v", status, body)
 	}
 }
+
+// The order must not change from one start to the next.
+func TestDocuments_SortedByID(t *testing.T) {
+	for range 50 {
+		var ids []string
+		for _, d := range Documents("finance") {
+			ids = append(ids, d.ID)
+		}
+		if got := strings.Join(ids, " "); got != "DOC-002 DOC-005 DOC-006" {
+			t.Fatalf("got %s", got)
+		}
+	}
+}

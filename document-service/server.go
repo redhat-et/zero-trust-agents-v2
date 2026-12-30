@@ -36,6 +36,7 @@ func NewServer(jwksURL, issuer, department string, docs []*Document) *http.Serve
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.HandleFunc("GET /documents", s.handleList)
 	s.mux.HandleFunc("GET /documents/{id}", s.handleGet)
+	s.mux.Handle("/mcp", s.mcpHandler())
 	return &http.Server{
 		Addr:              ":8080",
 		Handler:           s.mux,

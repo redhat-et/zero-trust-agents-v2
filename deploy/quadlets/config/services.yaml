@@ -1,0 +1,7 @@
+# Services other than the built-in departments (engineering, finance, admin,
+# hr), for example:
+#   - audience: s3
+#     scopes: [reports, invoices]
+# Users need these names in their groups, and agents in their capabilities.
+# Restart the token issuer after a change.
+agents: []
