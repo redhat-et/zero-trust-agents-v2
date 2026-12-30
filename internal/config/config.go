@@ -53,6 +53,12 @@ type Config struct {
 	SigningKeyFile      string
 	SubjectTokenIssuer  string
 	SubjectTokenJWKSURL string
+
+	// The mode for agents without a sandbox is on if DelegationsFile is set.
+	DelegationsFile   string
+	UsersFile         string
+	ProxyClientID     string
+	ProxyClientSecret string
 }
 
 // envOr returns the environment value for key, or def when it is unset
@@ -82,7 +88,7 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	spireIssuer := envOr("SPIRE_ISSUER", "http://spire-oidc:8080")
-	return &Config{
+	cfg := &Config{
 		Users:               uf.Users,
 		Agents:              agents,
 		GatewayPrefix:       envOr("GATEWAY_TRUST_DOMAIN_PREFIX", "spiffe://openshell.local/openshell/gateway/"),
@@ -95,7 +101,16 @@ func Load(path string) (*Config, error) {
 		SigningKeyFile:      envOr("ACCESS_TOKEN_SIGNING_KEY_FILE", "/etc/zt2/access-token-signing-key.pem"),
 		SubjectTokenIssuer:  envOr("SUBJECT_TOKEN_ISSUER", ""),
 		SubjectTokenJWKSURL: envOr("SUBJECT_TOKEN_JWKS_URL", ""),
-	}, nil
+
+		DelegationsFile:   envOr("DELEGATIONS_FILE", ""),
+		UsersFile:         path,
+		ProxyClientID:     envOr("PROXY_CLIENT_ID", "praxis"),
+		ProxyClientSecret: envOr("PROXY_CLIENT_SECRET", ""),
+	}
+	if err := cfg.validateDelegationMode(); err != nil {
+		return nil, err
+	}
+	return cfg, nil
 }
 
 // loadAgents reads agent audiences from path and rejects the configs

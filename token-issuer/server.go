@@ -29,6 +29,8 @@ type server struct {
 	// port the deployment publishes loopback-only; mux (which carries
 	// the authenticated /token) is what gets published beyond loopback.
 	demoMux *http.ServeMux
+	// rights is nil unless the mode for agents without a sandbox is on.
+	rights *rightsFiles
 }
 
 // newServer indexes users and agent scopes up front so the exchange
@@ -52,6 +54,9 @@ func newServer(cfg *config.Config, jwks JWKSVerifier, signer *tokens.Signer) *se
 	}
 	if cfg.SubjectTokenJWKSURL != "" {
 		s.subject = tokens.NewJWKSVerifier(cfg.SubjectTokenJWKSURL)
+	}
+	if cfg.DelegationsFile != "" {
+		s.rights = newRightsFiles(cfg.UsersFile, cfg.DelegationsFile)
 	}
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.HandleFunc("GET /.well-known/jwks.json", s.handleJWKS)
@@ -223,9 +228,23 @@ const (
 // Node demo, an unrecognized or invalid token gets a specific error
 // instead of falling through to a 500.
 func (s *server) handleToken(w http.ResponseWriter, r *http.Request) {
+	if s.rights != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, maxTokenRequest)
+	}
 	if err := r.ParseForm(); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
 		return
+	}
+	if s.rights != nil && s.jwks != nil {
+		_, _, basic := r.BasicAuth()
+		switch grant := r.Form.Get("grant_type"); {
+		case grant == clientCredentialsGrantType:
+			s.agentBaseToken(w, r)
+			return
+		case grant == tokenExchangeGrantType && basic:
+			s.agentExchange(w, r)
+			return
+		}
 	}
 	if r.Form.Get("grant_type") != tokenExchangeGrantType {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported_grant_type"})

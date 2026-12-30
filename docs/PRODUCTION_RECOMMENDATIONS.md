@@ -54,6 +54,11 @@ gateway's JWT signing keys and SPIRE's CA should be persisted and
 rotated — on a throwaway cluster they are ephemeral, which is fine for
 a demo and wrong for production.
 
+For agents without a sandbox, the proxy's client secret is as important
+as the signing key: with it and a valid SVID, a caller gets the tokens
+of that agent. Give it only to the proxy, as a Podman or Kubernetes
+secret, and keep the issuer in a network that agents can't reach.
+
 ## Human identity: Keycloak (OpenShift) or any IdP
 
 On OpenShift, Keycloak is the identity provider: the subject token is a
@@ -118,8 +123,8 @@ JWKS before it will accept the new tokens. Plan both halves together.
 - The `/demo-subject-token` endpoint, a stand-in for the customer's IdP.
   The OpenShift `token-issuer` starts it unconditionally on `:8090` —
   the Deployment declares the port — so it runs on Podman and OpenShift
-  alike, and no configuration disables it; `DEMO_LISTEN_ADDR` only moves
-  it. `oc port-forward` in `zt-demo` reaches it past the NetworkPolicy,
+  alike. Without `DELEGATIONS_FILE`, no configuration disables it, and
+  `DEMO_LISTEN_ADDR` only moves it. `oc port-forward` in `zt-demo` reaches it past the NetworkPolicy,
   so remove the listener from the production issuer build.
 - Keycloak running in `start-dev` with a demo password grant over
   in-cluster HTTP. Production needs TLS, a real login flow, a managed
@@ -194,5 +199,8 @@ verification sits at the network boundary, not in the agent's prompt.
 - The issuer's 401/403 rates by cause (`invalid_client_assertion`,
   `insufficient_department_permissions`, `invalid_audience`): each is
   an attack or a misconfiguration being correctly refused.
+- `file is not valid` in the issuer's log (agents without a sandbox).
+  Until someone repairs the file, no change in it counts, so removed
+  rights are still valid.
 - Gateway token-grant failures (`Token grant failed` in supervisor
   logs) — scenario 3 shows what a healthy deny looks like.

@@ -68,6 +68,11 @@ discriminator:
 | Subject | `user_subject` | — | openshell-gateway, account | 1800s |
 | Intermediate | `intermediate` | gateway SPIFFE ID | supervisor SPIFFE ID | 300s |
 | Final | `final` | supervisor SPIFFE ID | audience, account | 300s |
+| Agent base | `agent_base` | agent SPIFFE ID (only `azp`) | the proxy | 60s |
+| Final, without a sandbox | `final` | agent SPIFFE ID | audience | 300s |
+
+The last two belong to the [mode for agents without a
+sandbox](#agents-without-a-sandbox).
 
 The subject token additionally carries `groups` — from Keycloak on
 OpenShift, from `config/users.yaml` on Podman; the final token's `scope`
@@ -125,6 +130,62 @@ Two properties matter for the security story:
   B's document fetches use B's provider profile. Nested `act`
   delegation is a roadmap item
   (`docs/PRODUCTION_RECOMMENDATIONS.md`).
+
+## Agents without a sandbox
+
+Many small agents can run on one Podman server without OpenShell. Each
+agent still has its own identity, and the same rule applies at
+token-mint time. A proxy ([Praxis](https://github.com/praxis-proxy/praxis))
+does the exchange instead of the OpenShell gateway and supervisor:
+
+```text
+Agent ──SVID──▶ Praxis ──final token──▶ Service
+                 │  ▲
+                 │  │ 1. SVID       → base token (user, agent)
+                 ▼  │ 2. base token → final token (one service)
+              Token issuer ◀── users.yaml, delegations.yaml
+```
+
+1. The agent gets its JWT-SVID from SPIRE and sends it to Praxis.
+2. Praxis sends the SVID to the issuer (`client_credentials` with a
+   `jwt-spiffe` client assertion). The issuer looks up the user the agent
+   works for and returns a base token that only Praxis can use.
+3. Praxis exchanges the base token (RFC 8693). The scope of the final
+   token is `user.groups ∩ agent.capabilities ∩ requested scope`. If
+   nothing is left, there is no token.
+
+For the first request, the agent's SVID is the login. For the second one,
+Praxis needs its client secret, so a base token is useless without it. The
+agent never sees the user's token, the base token or the final token.
+
+| Setting | Meaning |
+|---|---|
+| `DELEGATIONS_FILE` | Turns the mode on. `tarvik deploy` writes this file |
+| `PROXY_CLIENT_ID` | Client ID of the proxy, default `praxis` |
+| `PROXY_CLIENT_SECRET` | Client secret of the proxy, at least 32 characters |
+
+The issuer reads `USERS_FILE` and `DELEGATIONS_FILE` again after a change,
+so a removed right counts at the next request. Mount the folder and not
+the single files: Git replaces files, and a container keeps seeing the
+old one. If a file becomes invalid or disappears, its last valid content
+stays, and each request logs an error. All later changes in that file wait
+until it is repaired. To remove the last agent, write `delegations: []`
+instead of deleting the file.
+
+New services are entries in `AGENTS_FILE`, for example `audience: s3`
+with `scopes: [s3]`. The issuer reads this file only at startup.
+
+With `DELEGATIONS_FILE`, the open endpoint for demo user tokens is off.
+Don't set `DEMO_LISTEN_ADDR` here, because that turns it on.
+
+What this mode doesn't give you, compared with OpenShell:
+
+- The agent can read its own SVID. Whoever steals it can use the agent's
+  rights through the proxy until it expires.
+- There are no network or file rules per program. Agents that run
+  untrusted code need a sandbox.
+- The Linux user that owns the containers can take the identity of each
+  agent, because SPIRE recognizes agents by a container label.
 
 ## Podman-machine networking notes (macOS)
 

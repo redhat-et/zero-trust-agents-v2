@@ -29,6 +29,7 @@ const (
 	UseUserSubject  = "user_subject"
 	UseIntermediate = "intermediate"
 	UseFinal        = "final"
+	UseAgentBase    = "agent_base"
 )
 
 // Claims is a JWT payload.
