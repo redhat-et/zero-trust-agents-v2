@@ -13,15 +13,18 @@ domain=$(trust_domain)
 # The folder that setup.sh gave to the token issuer
 delegations=$(sed -n 's|^Volume=\(.*\):/delegations:.*|\1|p' "$UNITS/token-issuer.container")/delegations.yaml
 
-# The demo must never touch your own agents.
-other=''
+# The demo must never touch your own agents. Before it is installed, every agent
+# is yours, also one with the name of a demo agent.
+other='' own=''
+[ ! -d "$DEMO" ] || own=$AGENTS
 for id in $(grep -oE "spiffe://[^]' \",}]+" "$delegations" || true); do
-  case " $AGENTS " in *" ${id##*/} "*) ;; *) other="$other ${id##*/}" ;; esac
+  case " $own " in *" ${id##*/} "*) ;; *) other="$other ${id##*/}" ;; esac
 done
 
 if [ "${1:-}" = --cleanup ]; then
   [ -d "$DEMO" ] || die "the demo isn't installed"
   [ -z "$other" ] || die "$delegations also has other agents:$other. Remove the agents of the demo from it yourself: $AGENTS"
+  spire healthcheck >/dev/null 2>&1 || die "SPIRE isn't running, so its entries can't be deleted. Run setup.sh first"
   # shellcheck disable=SC2086
   systemctl --user stop $AGENTS $DEMO_SERVICES 2>/dev/null || true
   echo "delegations: []" > "$delegations"

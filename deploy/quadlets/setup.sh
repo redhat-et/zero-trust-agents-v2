@@ -3,6 +3,7 @@
 # as rootless Podman Quadlets. Run it again after a change: it keeps your data,
 # secrets and edited files.
 set -euo pipefail
+called_from=$PWD
 cd "$(dirname "$0")"
 # shellcheck source=common.sh
 . ./common.sh
@@ -42,6 +43,7 @@ fi
 umask 077
 mkdir -p "$DATA"
 chmod 700 "$DATA"
+case $delegations in '' | /*) ;; *) delegations=$called_from/$delegations ;; esac
 [ -n "$delegations" ] || delegations=$(cat "$DATA/delegations-dir" 2>/dev/null || echo "$DATA/delegations")
 if [ ! -d "$delegations" ]; then
   mkdir -p "$delegations"
